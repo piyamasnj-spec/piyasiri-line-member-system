@@ -7,3 +7,19 @@ for (const name of ['index.html']) await copyFile(new URL(`../${name}`, import.m
 for (const name of ['src', 'assets']) await cp(new URL(`../${name}`, import.meta.url), new URL(`../dist/${name}`, import.meta.url), {
   recursive: true
 });
+
+// Bind the test LIFF only to this site's Netlify preview, never an arbitrary host.
+if (['deploy-preview', 'branch-deploy'].includes(process.env.CONTEXT) && process.env.DEPLOY_PRIME_URL) {
+  const { hostname } = new URL(process.env.DEPLOY_PRIME_URL);
+  if (/^(deploy-preview-\d+|manual-points-simple)--piyasiri-line-member-system\.netlify\.app$/.test(hostname)) {
+    const { readFile, writeFile } = await import('node:fs/promises');
+    const path = new URL('../dist/index.html', import.meta.url);
+    let html = (await readFile(path, 'utf8')).replace(/previewHostname: "[^"]+"/, 'previewHostname: "' + hostname + '"');
+    const id = process.env.TEST_LIFF_ID;
+    if (id) {
+      if (!/^\d+-[A-Za-z0-9]+$/.test(id)) throw new Error('Invalid TEST_LIFF_ID');
+      html = html.replace(/testId: "[^"]+"/, 'testId: "' + id + '"');
+    }
+    await writeFile(path, html);
+  }
+}
