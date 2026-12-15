@@ -40,7 +40,18 @@ export function reconcile(root) {
       if (name === 'transactions') {
         if (!one('customers',v.customerId)) reasons.push('CUSTOMER_MISSING_OR_AMBIGUOUS');
         if (!amount(v.points)) reasons.push('INVALID_POINTS');
-        if (!['earn','redeem','refund','sale_reversal'].includes(v.type)) reasons.push('UNKNOWN_TRANSACTION_TYPE');
+        if (!['earn','deduct','redeem','refund','sale_reversal'].includes(v.type)) reasons.push('UNKNOWN_TRANSACTION_TYPE');
+        if (v.source === 'manual' || v.type === 'deduct') {
+          const credit = v.type === 'earn';
+          if (v.source !== 'manual' || !['earn','deduct'].includes(v.type) ||
+              !Number.isSafeInteger(v.points) || v.points <= 0 ||
+              !Number.isSafeInteger(v.before) || v.before < 0 ||
+              !Number.isSafeInteger(v.totalPoints) || v.totalPoints < 0 ||
+              v.before + (credit ? v.points : -v.points) !== v.totalPoints ||
+              !v.operator || !v.operatorRef || !Number.isFinite(Date.parse(v.date)) ||
+              (credit ? !(Date.parse(v.expiresAt) > Date.parse(v.date)) : v.expiresAt != null))
+            reasons.push('INVALID_MANUAL_ENTRY');
+        }
         if (v.status === undefined) reasons.push('MISSING_TRANSACTION_STATUS');
         else if (!['confirmed','reversed','revised'].includes(v.status)) reasons.push('UNKNOWN_TRANSACTION_STATUS');
         if(v.status==='reversed'||v.status==='revised'||v.type==='sale_reversal'||v.previousTransactionId) reasons.push('REVERSAL_OR_REVISION_CHAIN_REQUIRES_REVIEW');
