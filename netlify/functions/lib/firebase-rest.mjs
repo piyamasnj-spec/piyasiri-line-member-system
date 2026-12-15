@@ -2,11 +2,16 @@ import { createHash, createSign } from 'node:crypto';
 import { error } from './http.mjs';
 
 // Review branch: explicit staging target only. No production default or migration.
+// Build-time pin for the reviewed Netlify preview. Never derive from request headers.
+export const previewOrigin = '';
+const stagingDatabase = 'https://piyasiri-member-staging-default-rtdb.asia-southeast1.firebasedatabase.app';
 export function databaseUrl() {
   const raw = process.env.FIREBASE_DATABASE_URL;
   if (!raw) throw error(503, 'database_not_configured');
   const url = new URL(raw);
   if (/piyasiri-member-system/i.test(url.hostname) || process.env.CONTEXT === 'production') throw error(503, 'production_disabled_pending_review');
+  if (previewOrigin && (url.origin !== stagingDatabase || process.env.FIREBASE_EMULATOR_MODE === 'true'))
+    throw error(503, 'staging_database_mismatch');
   const local = ['127.0.0.1', 'localhost'].includes(url.hostname);
   if (!local && (url.protocol !== 'https:' || !/\.(firebasedatabase\.app|firebaseio\.com)$/.test(url.hostname)) || local && process.env.FIREBASE_EMULATOR_MODE !== 'true') throw error(503, 'invalid_database_target');
   if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw error(503, 'invalid_database_target');
@@ -23,6 +28,9 @@ async function authorization() {
     throw error(503, 'server_credentials_missing');
   }
   if (!account.client_email || !account.private_key || account.project_id === 'piyasiri-member-system') throw error(503, 'invalid_server_credentials');
+  if (previewOrigin && (account.project_id !== 'piyasiri-member-staging' ||
+      !account.client_email.endsWith('@piyasiri-member-staging.iam.gserviceaccount.com')))
+    throw error(503, 'staging_account_mismatch');
   const now = Math.floor(Date.now() / 1000),
     encode = v => Buffer.from(JSON.stringify(v)).toString('base64url');
   const unsigned = `${encode({
