@@ -1,3 +1,5 @@
+import { notifyRecord } from './send-line-message.mjs';
+import { stableKey } from './lib/firebase-rest.mjs';
 import { randomUUID } from 'node:crypto';
 import { adminAuth, assertSessionInTransaction } from './lib/auth.mjs';
 import { transaction, toArray } from './lib/firebase-rest.mjs';
@@ -12,6 +14,29 @@ export function adminOperation(root, body, actor) {
       date = new Date().toISOString();
     root.transactions ||= {};
     root.rewards ||= {};
+    if (action === 'manual') {
+      const customer = record(root, 'customers', body.id);
+      const { direction, points, note = '' } = body;
+      if (!actor.operator || !['add', 'deduct'].includes(direction) ||
+          !Number.isSafeInteger(points) || points < 1 ||
+          typeof note !== 'string' || note.length > 200) throw error(400, 'invalid_manual_entry');
+      const before = number(customer.points ?? 0, { integer: true });
+      const delta = direction === 'add' ? points : -points;
+      if (before + delta < 0) throw error(409, 'insufficient_points');
+      const totalPoints = number(before + delta, { integer: true });
+      const id = randomUUID();
+      const expiry = new Date(date);
+      expiry.setUTCMonth(expiry.getUTCMonth() + 12);
+      root.transactions[id] = {
+        id, customerId: customer.id, type: delta > 0 ? 'earn' : 'deduct',
+        source: 'manual', status: 'confirmed', points, before, totalPoints,
+        date, note: note.trim(), operator: actor.operator,
+        operatorRef: stableKey(actor.sid),
+        ...(delta > 0 ? { expiresAt: expiry.toISOString() } : {})
+      };
+      customer.points = totalPoints;
+      return { ok: true, transactionId: id, before, totalPoints, delta };
+    }
     if (['approve', 'reject'].includes(action)) {
       const pending = record(root, 'pendingPurchases', body.id);
       if (pending.status && pending.status !== 'pending') throw error(409, 'purchase_already_final');
@@ -133,6 +158,7 @@ function validImage(value) {
 }
 export function createAdminOperationsHandler({
   authenticate = adminAuth,
+  notify = notifyRecord,
   tx = transaction
 } = {}) {
   return async event => {
@@ -140,7 +166,19 @@ export function createAdminOperationsHandler({
       if (event.httpMethod !== 'POST') throw error(405, 'method_not_allowed');
       const actor = await authenticate(event),
         body = bodyOf(event);
-      return json(200, await tx(root => adminOperation(root, body, actor)));
+      const result = await tx(root => adminOperation(root, body, actor));
+      if (body.action === 'manual' && process.env.LINE_NOTIFICATIONS_ENABLED === 'true') {
+        try {
+          const sent = await notify({
+            type: result.delta > 0 ? 'approved_points' : 'deducted_points',
+            id: result.transactionId
+          }, { tx, actor });
+          return json(200, { ...result, notified: sent.ok });
+        } catch {
+          return json(200, { ...result, notified: false });
+        }
+      }
+      return json(200, result);
     } catch (e) {
       return failure(e);
     }
