@@ -35,9 +35,35 @@ await check('real admin login, unauthorized/forged/authorized operations, logout
  const body={action:'counter-sale',phone:'0812345678',amount:100,operationId:'admin-sale'};
  const origin={origin:process.env.APP_ORIGIN};assert.equal((await admin(event(body,origin))).statusCode,401);
  assert.equal((await admin(event(body,{...origin,cookie:'__Host-member_admin=forged',sessionStorage:'admin'}))).statusCode,401);
- const signed=await session(event({action:'login',password},origin));assert.equal(signed.statusCode,200);
+ const signed=await session(event({action:'login',password,operator:'Staff'},origin));assert.equal(signed.statusCode,200);
  const h={...origin,cookie:signed.headers['Set-Cookie'].split(';')[0]};
  assert.equal((await admin(event(body,h))).statusCode,200);assert.equal((await state()).customers.m.points,11);
+ const manual = (operationId, direction = 'add', points = 3) =>
+   admin(event({ action:'manual', id:'m', direction, points, operationId, note:'test' }, h));
+ const writes = await Promise.all([manual('one'), manual('one'), manual('two')]);
+ assert.ok(writes.every(r => r.statusCode === 200));
+ assert.equal((await state()).customers.m.points,17);
+ const deductions = await Promise.all([manual('three','deduct',12), manual('four','deduct',12)]);
+ assert.deepEqual(deductions.map(r=>r.statusCode).sort(), [200,409]);
+ assert.equal((await state()).customers.m.points,5);
+ const view = parsed(await createMemberStateHandler({authenticate})({httpMethod:'GET',headers}));
+ assert.equal(view.state.customers[0].points,5);
+ assert.equal(view.state.transactions.filter(t=>t.source==='manual').length,3);
+ const entries = Object.values((await state()).transactions).filter(t=>t.source==='manual');
+ assert.ok(entries.every(t=>t.operator==='Staff' && t.operatorRef && t.note==='test'));
+ assert.ok(entries.filter(t=>t.type==='earn').every(t=>Date.parse(t.expiresAt)>Date.parse(t.date)));
+ assert.ok(view.state.transactions.every(t=>!t.operator && !t.operatorRef));
+ const messages=[];
+ for(const item of entries) {
+   const type=item.type==='earn'?'approved_points':'deducted_points';
+   for(let i=0;i<2;i++) await notifyRecord({type,id:item.id},{tx,push:async(to,text)=>{
+     messages.push(text);return {ok:true};
+   }});
+ }
+ assert.equal(messages.length,3);
+ assert.ok(messages.some(text=>text.includes('หัก 12')));
+ assert.equal((await call({})).status,200);
+ assert.equal((await state()).customers.m.points,0);
  assert.equal((await session(event({action:'logout'},h))).statusCode,200);assert.equal((await admin(event({...body,operationId:'after-logout'},h))).statusCode,401);
 });
 await check('LINE identity, profile whitelist, registration and member read scoping',async()=>{
