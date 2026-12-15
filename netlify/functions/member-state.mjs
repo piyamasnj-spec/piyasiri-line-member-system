@@ -8,7 +8,9 @@ export function selectMemberState(root, actor) {
   const member = memberByLine(root, actor.sub);
   return {
     customers: member ? [member] : [],
-    transactions: toArray(root.transactions).filter(t => member && t.customerId === member.id),
+    transactions: toArray(root.transactions)
+      .filter(t => member && t.customerId === member.id)
+      .map(({ operator, operatorRef, ...publicEntry }) => publicEntry),
     pendingPurchases: toArray(root.pendingPurchases).filter(t => member && t.customerId === member.id),
     redemptions: toArray(root.redemptions).filter(t => member && t.customerId === member.id),
     rewards: toArray(root.rewards).filter(r => r.active !== false && !r.archived)
