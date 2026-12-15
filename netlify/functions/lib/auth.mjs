@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual, randomUUID, scryptSync } from 'node:crypto';
-import { transaction, firebaseRead, stableKey } from './firebase-rest.mjs';
+import { transaction, firebaseRead, stableKey, previewOrigin } from './firebase-rest.mjs';
 import { error, header, bodyOf } from './http.mjs';
 export const cookieName = '__Host-member_admin';
 const ttl = 1800;
@@ -14,7 +14,8 @@ function sessionSecret() {
   return s;
 }
 export function origin(event) {
-  if (!process.env.APP_ORIGIN || header(event, 'origin') !== process.env.APP_ORIGIN) throw error(403, 'origin_denied');
+  const expected = previewOrigin || process.env.APP_ORIGIN;
+  if (!expected || expected === '*' || header(event, 'origin') !== expected) throw error(403, 'origin_denied');
 }
 export function sheetAuth(event) {
   if (!process.env.SHEET_SYNC_SECRET || !equal(header(event, 'x-sheet-sync-secret'), process.env.SHEET_SYNC_SECRET)) throw error(401, 'unauthorized');
