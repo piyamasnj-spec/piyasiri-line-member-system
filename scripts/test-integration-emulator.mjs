@@ -66,6 +66,37 @@ await check('real admin login, unauthorized/forged/authorized operations, logout
  assert.equal((await state()).customers.m.points,0);
  assert.equal((await session(event({action:'logout'},h))).statusCode,200);assert.equal((await admin(event({...body,operationId:'after-logout'},h))).statusCode,401);
 });
+await check('manual 0 +100 +50 -30, retry, concurrent replay, overspend, refreshed history', async () => {
+ const data = fixture().state;
+ data.customers.m.points = 0;
+ await seed(data);
+ const origin = {origin:process.env.APP_ORIGIN};
+ const login = await createAdminSessionHandler({tx})(event({action:'login',password,operator:'Test'},origin));
+ const h = {...origin,cookie:login.headers['Set-Cookie'].split(';')[0]};
+ const admin = createAdminOperationsHandler({tx});
+ const post = (operationId,points,direction='add') =>
+   admin(event({action:'manual',id:'m',points,direction,operationId},h));
+ assert.equal(parsed(await post('a',100)).totalPoints,100);
+ const pair = await Promise.all([post('b',50),post('b',50)]);
+ assert.equal(new Set(pair.map(r=>parsed(r).transactionId)).size,1);
+ assert.equal(parsed(await post('c',30,'deduct')).totalPoints,120);
+ assert.ok(parsed(await post('c',30,'deduct')).replayed);
+ assert.equal((await post('d',121,'deduct')).statusCode,409);
+ for(let i=0;i<2;i++){
+   const fresh = parsed(await createMemberStateHandler({authenticate})({httpMethod:'GET',headers})).state;
+   assert.equal(fresh.customers[0].points,120);
+   assert.equal(fresh.transactions.length,3);
+   for(const item of fresh.transactions){
+     const expiry = new Date(item.date);
+     expiry.setUTCMonth(expiry.getUTCMonth()+12);
+     assert.equal(item.expiresAt,item.type==='earn'?expiry.toISOString():undefined);
+   }
+ }
+ const {reconcile} = await import('./legacy-reconciliation.mjs');
+ const report = reconcile(await state());
+ assert.equal(report.rows.filter(r=>r.reasons.includes('INVALID_MANUAL_ENTRY')).length,0);
+ console.log('Dry run on synthetic snapshot', report.summary);
+});
 await check('LINE identity, profile whitelist, registration and member read scoping',async()=>{
  await seed(fixture().state);const profile=createMemberProfileHandler({tx,authenticate});const body={name:'Synthetic',phone:'0812345678',birthday:'2000-01-01',area:'Fixture'};
  assert.equal((await profile(event(body,{authorization:'Bearer invalid'}))).statusCode,401);
