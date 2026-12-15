@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual, randomUUID, scryptSync } from 'node:crypto';
 import { transaction, firebaseRead, stableKey } from './firebase-rest.mjs';
-import { error, header } from './http.mjs';
+import { error, header, bodyOf } from './http.mjs';
 export const cookieName = '__Host-member_admin';
 const ttl = 1800;
 export function equal(a, b) {
@@ -83,6 +83,7 @@ export async function login(event, password, {
   const p = {
     role: 'admin',
     sub: 'admin',
+    operator: String(bodyOf(event).operator || '').trim().slice(0, 60),
     sid: randomUUID(),
     exp: Math.floor(Date.now() / 1000) + ttl
   };
