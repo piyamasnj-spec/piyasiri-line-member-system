@@ -22,6 +22,12 @@ await page.route('**/*',async route=>{
    return route.fulfill({status:authenticated || body.action==='logout'?200:401,json:{ok:authenticated || body.action==='logout'}});
   }
   if(name==='member-state')return route.fulfill({json:{ok:true,state}});
+  if(name==='admin-operations' && authenticated && body.action==='manual'){
+   const before=state.customers[0].points;
+   const totalPoints=before+(body.direction==='add'?1:-1)*body.points;
+   state.customers[0].points=totalPoints;
+   return route.fulfill({json:{ok:true,before,totalPoints}});
+  }
   if(name==='reward-redemption'){
    redeems++;state.customers[0].points-=5;state.rewards[0].stock=0;state.redemptions.push({id:'redeem-fixture',customerId:'m',rewardName:'รางวัลทดสอบ',points:5,date:new Date().toISOString(),status:'requested'});
    return route.fulfill({json:{ok:true,redemptionId:'redeem-fixture'}});
@@ -42,9 +48,22 @@ try{
  assert.equal(redeems,1);assert.equal(state.customers[0].points,5);
  if (process.env.SMOKE_SCREENSHOT_PATH) await page.screenshot({path:process.env.SMOKE_SCREENSHOT_PATH,fullPage:true});
  await page.evaluate(()=>{location.hash='#admin';});
+ await page.locator('#operatorName').fill('ทดสอบ');
  await page.locator('#adminPasscode:visible').fill('offline-fixture-only');
  await page.locator('#adminLoginBtn').click();
  await page.waitForFunction(()=>document.body.classList.contains('admin-authenticated'));
+ page.on('dialog', dialog=>dialog.accept());
+ for(const [width, query, action, expected] of [[390,'081-234','addPoints',8],[820,'ทดสอบ','takePoints',5],[1366,'MB-FIX','addPoints',8]]){
+   await page.setViewportSize({width,height:844});
+   await page.fill('#memberLookup',query);
+   await page.click('#matches button');
+   await page.fill('#manualAmount','99');
+   assert.ok(await page.isDisabled('#takePoints'));
+   await page.fill('#manualAmount','3');
+   await page.click('#'+action);
+   await page.getByText(/บันทึกสำเร็จ/).first().waitFor();
+   assert.equal(state.customers[0].points,expected);
+ }
  await page.locator('#adminLogoutBtn').click();
  await page.waitForFunction(()=>!document.body.classList.contains('admin-authenticated'));
  await page.getByText('สมาชิกทดสอบ',{exact:true}).first().waitFor();
