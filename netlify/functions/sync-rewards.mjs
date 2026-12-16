@@ -1,8 +1,5 @@
 import { sheetAuth } from "./lib/auth.mjs";
 const headers = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "Content-Type, X-Sheet-Sync-Secret",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Content-Type": "application/json; charset=utf-8"
 };
 const json = (statusCode, body) => ({
@@ -93,7 +90,6 @@ export function buildRewardSyncPlan(body, existing, now = new Date().toISOString
   };
 }
 export async function handler(event) {
-  if (event.httpMethod === "OPTIONS") return json(204, {});
   if (event.httpMethod !== "POST") return json(405, {
     ok: false,
     status: "method_not_allowed"
