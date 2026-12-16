@@ -18,6 +18,11 @@ export function origin(event) {
   if (!expected || expected === '*' || header(event, 'origin') !== expected) throw error(403, 'origin_denied');
 }
 export function sheetAuth(event) {
+  // Keep archived adapters testable offline only. Deployed functions never accept sheet credentials.
+  const emulator = process.env.FIREBASE_EMULATOR_MODE === 'true' &&
+    process.env.FIREBASE_DATABASE_URL === 'http://127.0.0.1:9000';
+  if (previewOrigin || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      (!process.env.NODE_TEST_CONTEXT && !emulator)) throw error(401, 'unauthorized');
   if (!process.env.SHEET_SYNC_SECRET || !equal(header(event, 'x-sheet-sync-secret'), process.env.SHEET_SYNC_SECRET)) throw error(401, 'unauthorized');
   return {
     role: 'service',
