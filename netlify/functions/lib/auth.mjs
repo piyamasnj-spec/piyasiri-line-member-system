@@ -14,6 +14,10 @@ function sessionSecret() {
   return s;
 }
 export function origin(event) {
+  // Production must fail closed if a preview or apex URL is configured by mistake.
+  if (process.env.CONTEXT === 'production' &&
+      (previewOrigin || process.env.APP_ORIGIN !== 'https://member.piyasiriagro.com'))
+    throw error(403, 'origin_denied');
   const expected = previewOrigin || process.env.APP_ORIGIN;
   if (!expected || expected === '*' || header(event, 'origin') !== expected) throw error(403, 'origin_denied');
 }
