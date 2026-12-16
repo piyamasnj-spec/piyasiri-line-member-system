@@ -80,10 +80,14 @@ export async function login(event, password, {
       [bucket]: n + 1
     };
   });
-  if (!equal(scryptSync(password, salt, 64).toString('hex'), expected)) throw error(401, 'unauthorized');
+  const hash = scryptSync(password, salt, 64).toString('hex');
+  const ownerHash = process.env.OWNER_PASSWORD_HASH || '';
+  const owner = /^[a-f0-9]{128}$/.test(ownerHash) && ownerHash !== expected && equal(hash, ownerHash);
+  if (!owner && !equal(hash, expected)) throw error(401, 'unauthorized');
   const p = {
     role: 'admin',
     sub: 'admin',
+    owner,
     operator: String(bodyOf(event).operator || '').trim().slice(0, 60),
     sid: randomUUID(),
     exp: Math.floor(Date.now() / 1000) + ttl
@@ -92,6 +96,7 @@ export async function login(event, password, {
     root.security.adminSessions ||= {};
     for (const [id, s] of Object.entries(root.security.adminSessions)) if (s.exp < Date.now() / 1000) delete root.security.adminSessions[id];
     root.security.adminSessions[p.sid] = {
+      owner,
       exp: p.exp,
       revoked: false
     };
