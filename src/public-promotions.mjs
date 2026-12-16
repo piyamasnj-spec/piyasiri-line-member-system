@@ -1,5 +1,5 @@
 export const PUBLIC_PROMOTIONS_CONFIG = Object.freeze({
-  endpoint: "https://script.google.com/macros/s/AKfycbyLVPJPQy5XHmnE7tBv1roHtutqi4JuHg-quhSIQgkgU3wgLiVMVo5mijfyE3lebbfe/exec?route=public-promotions",
+  endpoint: "",
   localEndpointQuery: "promotionsEndpoint"
 });
 
