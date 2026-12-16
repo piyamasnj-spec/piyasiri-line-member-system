@@ -7,6 +7,8 @@ export const actor = {
 export const admin = {
   role: 'admin',
   sub: 'admin',
+  owner: true,
+  operator: 'Test owner',
   sid: '00000000-0000-4000-8000-000000000001',
   exp: Math.floor(Date.now() / 1000) + 1700
 };
