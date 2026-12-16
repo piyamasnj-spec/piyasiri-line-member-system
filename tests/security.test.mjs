@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scryptSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { adminAuth, login, signSession, sessionCookie, cookieName, lineAuth } from '../netlify/functions/lib/auth.mjs';
+import { origin as checkOrigin, adminAuth, login, signSession, sessionCookie, cookieName, lineAuth } from '../netlify/functions/lib/auth.mjs';
 import { createAdminOperationsHandler } from '../netlify/functions/admin-operations.mjs';
 import { createMemberProfileHandler } from '../netlify/functions/member-profile.mjs';
 import { createAdminSessionHandler } from '../netlify/functions/admin-session.mjs';
@@ -344,4 +344,34 @@ test('simultaneous registrations retain the existing MB-number format with uniqu
   const codes = Object.values(f.state.customers).filter(c=>c.code).map(c=>c.code);
   assert.equal(new Set(codes).size,2);
   assert.ok(codes.every(code=>/^MB-\d{4}$/.test(code)));
+});
+
+test('production admin accepts only the exact member origin and matching configuration', () => {
+  const previous = { CONTEXT: process.env.CONTEXT, APP_ORIGIN: process.env.APP_ORIGIN };
+  const member = 'https://member.piyasiriagro.com';
+  const check = origin => checkOrigin({ headers: { origin } });
+  try {
+    process.env.CONTEXT = 'production';
+    process.env.APP_ORIGIN = member;
+    check(member);
+    for (const other of ['https://piyasiriagro.com', 'https://www.piyasiriagro.com',
+      'https://deploy-preview-7--piyasiri-line-member-system.netlify.app',
+      'http://member.piyasiriagro.com', member + '/#admin', '*', 'null']) {
+      process.env.APP_ORIGIN = member;
+      assert.throws(() => check(other), /origin_denied/);
+      process.env.APP_ORIGIN = other;
+      assert.throws(() => check(other), /origin_denied/);
+    }
+  } finally {
+    for (const [k,v] of Object.entries(previous)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+test('archived reward adapter does not grant cross-origin access', async () => {
+  const { handler } = await import('../netlify/functions/sync-rewards.mjs');
+  const response = await handler({httpMethod:'OPTIONS'});
+  assert.equal(response.statusCode,405);
+  assert.ok(!Object.keys(response.headers).some(k => /^access-control-/i.test(k)));
 });
