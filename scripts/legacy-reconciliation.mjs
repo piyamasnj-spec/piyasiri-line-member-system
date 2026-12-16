@@ -53,7 +53,7 @@ export function reconcile(root) {
             reasons.push('INVALID_MANUAL_ENTRY');
         }
         if (v.status === undefined) reasons.push('MISSING_TRANSACTION_STATUS');
-        else if (!['confirmed','reversed','revised'].includes(v.status)) reasons.push('UNKNOWN_TRANSACTION_STATUS');
+        else if (!(v.type==='redeem' && v.status==='held') && !['confirmed','reversed','revised'].includes(v.status)) reasons.push('UNKNOWN_TRANSACTION_STATUS');
         if(v.status==='reversed'||v.status==='revised'||v.type==='sale_reversal'||v.previousTransactionId) reasons.push('REVERSAL_OR_REVISION_CHAIN_REQUIRES_REVIEW');
         if(v.type==='earn' && v.ref && entries(name).filter(([,t])=>t.type==='earn' && (!t.status||t.status==='confirmed') && String(t.ref||'').trim().toLowerCase()===String(v.ref).trim().toLowerCase()).length>1) reasons.push('DUPLICATE_ACTIVE_SALE_REFERENCE');
         if (v.type === 'redeem' || v.type === 'refund') {
@@ -70,7 +70,7 @@ export function reconcile(root) {
         if(!amount(points)||points===0) reasons.push('INVALID_POINTS');
         if(v.pointsUsed!==undefined && v.points!==undefined && v.pointsUsed!==v.points)reasons.push('POINTS_SNAPSHOT_MISMATCH');
         if(!Number.isSafeInteger(v.quantity)||v.quantity<1)reasons.push('QUANTITY_MISSING_OR_INVALID');
-        if(!['requested','completed','cancelled'].includes(v.status))reasons.push('STATUS_MISSING_OR_AMBIGUOUS');
+        if(!['requested','completed','cancelled','rejected','refunded'].includes(v.status))reasons.push('STATUS_MISSING_OR_AMBIGUOUS');
         if(typeof v.stockReserved!=='boolean' && v.stockBefore===undefined)reasons.push('STOCK_RESERVATION_UNPROVEN');
         if(v.stockReserved!==undefined && typeof v.stockReserved!=='boolean')reasons.push('INVALID_STOCK_RESERVATION_FLAG');
         if(v.stockBefore!==undefined && v.stockBefore!==null && (!amount(v.stockBefore)||!Number.isInteger(v.stockBefore)))reasons.push('INVALID_STOCK_SNAPSHOT');
@@ -78,7 +78,7 @@ export function reconcile(root) {
         const debit=one('transactions',v.transactionId);
         if(!debit || debit.type!=='redeem'||debit.customerId!==v.customerId||debit.points!==points)reasons.push('DEBIT_MISSING_OR_MISMATCH');
         const refunds=entries('transactions').filter(([,t])=>t.type==='refund' && (t.redemptionId===v.id||t.id===v.refundTransactionId));
-        if(v.status==='cancelled') {
+        if(['cancelled','rejected','refunded'].includes(v.status)) {
           const refund=one('transactions',v.refundTransactionId);
           if(refunds.length!==1||!refund||refund.type!=='refund'||refund.customerId!==v.customerId||refund.points!==points||refund.status!=='confirmed')reasons.push('REFUND_MISSING_DUPLICATE_OR_MISMATCH');
           if(!v.refundedAt)reasons.push('REFUND_TIME_UNPROVEN');
