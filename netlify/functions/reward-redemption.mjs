@@ -1,3 +1,4 @@
+import { notifyRecord } from './send-line-message.mjs';
 import { randomUUID } from 'node:crypto';
 import { adminAuth, lineAuth, sheetAuth, assertSessionInTransaction } from './lib/auth.mjs';
 import { transaction } from './lib/firebase-rest.mjs';
@@ -9,16 +10,21 @@ export function redeem(root, body, actor, {
 } = {}) {
   const action = body.action || 'request',
     testMode = body.testMode === true;
-  if (!['request', 'complete', 'cancel'].includes(action)) throw error(400, 'unknown_action');
+  if (!['request', 'complete', 'cancel', 'reject', 'refund'].includes(action)) throw error(400, 'unknown_action');
   if (actor.role === 'admin') assertSessionInTransaction(root, actor);
   if (testMode) {
     if (actor.role !== 'service') throw error(401, 'unauthorized');
     if (!String(body.redemptionId || '').startsWith('TEST-')) throw error(400, 'test_redemption_id_required');
     if (action === 'request' && (!String(body.memberId || body.customerId || '').startsWith('TEST-') || !String(body.rewardId || '').startsWith('TEST-'))) throw error(400, 'test_data_required');
   } else if (action === 'request' ? actor.role !== 'member' : actor.role !== 'admin') throw error(401, 'unauthorized');
+  if (action !== 'request' && !testMode && actor.owner !== true) throw error(403, 'owner_required');
+  const operator = actor.operator || actor.sub;
+  const reason = String(body.reason || '').trim().slice(0, 300);
+  if (['refund','reject'].includes(action) && !reason) throw error(400,'reason_required');
   const operationId = key(body.operationId || (testMode ? body.redemptionId : action !== 'request' ? `${action}-${body.redemptionId}` : ''));
   const payload = {
     action,
+    ...(reason ? {reason} : {}),
     memberId: body.memberId || body.customerId || '',
     rewardId: body.rewardId || '',
     redemptionId: body.redemptionId || '',
@@ -76,6 +82,7 @@ export function redeem(root, body, actor, {
         date,
         createdAt: date,
         status: 'requested',
+        history: { requested: { date, operator: actor.sub, reason: 'ขอแลกรางวัล' } },
         operationId,
         testMode,
         operator: actor.sub
@@ -84,7 +91,8 @@ export function redeem(root, body, actor, {
         id: transactionId,
         customerId: customer.id,
         type: 'redeem',
-        status: 'confirmed',
+        status: 'held',
+        before, totalPoints: customer.points,
         points,
         amount: 0,
         rewardId: reward.id,
@@ -103,19 +111,35 @@ export function redeem(root, body, actor, {
     }
     const redemption = record(root, 'redemptions', key(body.redemptionId));
     if (testMode && (redemption.testMode !== true || !String(redemption.customerId).startsWith('TEST-') || !String(redemption.rewardId).startsWith('TEST-'))) throw error(400, 'test_redemption_data_required');
-    const target = action === 'complete' ? 'completed' : 'cancelled';
+    const target = {complete:'completed', cancel:'cancelled', reject:'rejected', refund:'refunded'}[action];
     if (redemption.status === target) return {
       ok: true,
       status: target,
       redemptionId: redemption.id
     };
-    if (![undefined, 'requested', 'request', 'pending'].includes(redemption.status)) throw error(409, 'redemption_already_final');
+    const eligible = action === 'refund' ? ['completed','approved','fulfilled'] : [undefined,'requested','request','pending'];
+    if (!eligible.includes(redemption.status) || redemption.refundedAt || redemption.refundTransactionId)
+      throw error(409, 'redemption_already_final');
+    if (!redemption.transactionId || typeof redemption.stockReserved !== 'boolean')
+      throw error(409,'legacy_redemption_requires_reconciliation');
+    const hold = record(root, 'transactions', redemption.transactionId);
+    if (hold.type !== 'redeem' || hold.customerId !== redemption.customerId ||
+        hold.redemptionId !== redemption.id || hold.points !== redemption.points ||
+        hold.points !== (redemption.pointsUsed ?? redemption.points) ||
+        !['held','confirmed'].includes(hold.status) ||
+        Object.values(root.transactions).some(t=>t.type==='refund' && t.redemptionId===redemption.id))
+      throw error(409,'redemption_ledger_mismatch');
     const date = now();
+    redemption.history ||= {};
+    redemption.history[target] = { date, operator, reason: reason || target, from: redemption.status || 'pending' };
+    redemption.updatedAt = date;
+    hold.status = 'confirmed';
+    hold.settlement = target;
     if (action === 'complete') {
       Object.assign(redemption, {
         status: target,
-        approvedAt: date,
-        operator: actor.sub
+        approvedAt: date, approvedBy: operator,
+        operator
       });
       return {
         ok: true,
@@ -149,15 +173,15 @@ export function redeem(root, body, actor, {
     const transactionId = `${testMode ? 'TEST-REFUND' : 'redeem-refund'}-${uuid()}`;
     Object.assign(redemption, {
       status: target,
-      cancelledAt: date,
+      ...(target === 'cancelled' ? {cancelledAt: date} : {}),
       refundedAt: date,
       refundTransactionId: transactionId,
-      operator: actor.sub
+      operator
     });
     root.transactions[transactionId] = {
       id: transactionId,
       customerId: customer.id,
-      type: 'refund',
+      type: 'refund', operator, reason, before: customer.points - points, totalPoints: customer.points,
       status: 'confirmed',
       points,
       amount: 0,
@@ -179,6 +203,7 @@ export function createRewardRedemptionHandler({
   authenticateMember = lineAuth,
   authenticateAdmin = adminAuth,
   authenticateService = sheetAuth,
+  notify = notifyRecord,
   ...dependencies
 } = {}) {
   return async event => {
@@ -189,6 +214,13 @@ export function createRewardRedemptionHandler({
       const result = await tx(root => redeem(root, body, actor, dependencies));
       if (body.testMode === true && result.replayed) {
         result.status = (body.action || 'request') === 'request' ? 'duplicate' : `duplicate_${body.action}`;
+      }
+      if (!body.testMode && process.env.LINE_NOTIFICATIONS_ENABLED === 'true') {
+        const type = 'redeem_' + result.status;
+        try {
+          const delivery = await notify({type,id:result.redemptionId}, {tx, actor:actor.role==='admin'?actor:undefined});
+          return json(200,{...result,notified:delivery.ok});
+        } catch { return json(200,{...result,notified:false}); }
       }
       return json(200, result);
     } catch (e) {
