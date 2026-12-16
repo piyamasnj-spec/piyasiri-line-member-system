@@ -386,3 +386,49 @@ test('legacy cancellation without a stock snapshot fails closed, preserving data
   })).status, 409);
   assert.deepEqual(f.state, before);
 });
+
+import { redeem } from '../netlify/functions/reward-redemption.mjs';
+import { adminOperation } from '../netlify/functions/admin-operations.mjs';
+for (const action of ['reject','cancel','refund']) {
+  test('owner settles hold exactly once: '+action, async()=>{
+    const f=fixture();
+    const {redemptionId}=await f.tx(root=>redeem(root,request(),actor));
+    const manage=(action,operationId,user=admin)=>f.tx(root=>redeem(root,{action,operationId,redemptionId,reason:'test'},user));
+    const pair=a=>Promise.all([manage(a,a+'1'),manage(a,a+'2')]);
+    const row=()=>f.state.redemptions[redemptionId];
+    assert.equal(f.state.transactions[row().transactionId].status,'held');
+    await assert.rejects(manage(action,'staff',{...admin,owner:false}),/owner_required/);
+    await assert.rejects(manage('refund','early'),/already_final/);
+    if(action==='refund'){
+      await pair('complete');
+      assert.equal(row().approvedBy,admin.operator);
+      assert.equal(f.state.customers.m.points,5);
+      assert.equal(f.state.rewards.r.stock,1);
+      await assert.rejects(manage('cancel','late'),/already_final/);
+    }
+    await pair(action);
+    assert.equal(f.state.customers.m.points,10);
+    assert.equal(f.state.rewards.r.stock,2);
+    assert.equal(Object.keys(f.state.transactions).length,2);
+    assert.equal(row().history[row().status].reason,'test');
+    assert.equal(Object.keys(row().history).length,action==='refund'?3:2);
+    await assert.rejects(manage('complete','again'),/already_final/);
+  });
+}
+test('backdated counter sale, stale phone and single owner reversal',async()=>{
+  const f=fixture();
+  const run=(body,user=admin)=>f.tx(root=>adminOperation(root,body,user));
+  const purchaseDay=new Date(Date.now()-86400000).toISOString().slice(0,10);
+  const sale={operationId:'sale1',action:'counter-sale',phone:'0812345678',amount:299.99,purchaseDay};
+  await assert.rejects(run({...sale,customerId:'wrong'}),/invalid_sale/);
+  const {transactionId:id}=await run(sale,{...admin,owner:false});
+  assert.equal(f.state.transactions[id].date.slice(0,10),purchaseDay);
+  assert.equal(f.state.customers.m.points,12);
+  const undo={operationId:'undo1',action:'reverse-sale',id,reason:'mistake'};
+  await assert.rejects(run(undo,{...admin,owner:false}),/owner_required/);
+  await run(undo);
+  await assert.rejects(run({...undo,operationId:'undo2'}),/sale_not_reversible/);
+  assert.equal(f.state.customers.m.points,10);
+  assert.equal(f.state.customers.m.totalSpend,0);
+  assert.equal(f.state.transactions[f.state.transactions[id].reversedBy].reversalOf,id);
+});
