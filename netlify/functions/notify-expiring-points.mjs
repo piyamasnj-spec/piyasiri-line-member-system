@@ -7,7 +7,7 @@ export default async function handler() {
   const now = Date.now(),
     end = now + 30 * 24 * 3600_000;
   const transactions = toArray((await firebaseRead('transactions')).value);
-  const targets = transactions.filter(t => t.type === 'earn' && (!t.status || t.status === 'confirmed') && !t.expiryNotifiedAt && Date.parse(t.expiresAt) >= now && Date.parse(t.expiresAt) <= end);
+  const targets = transactions.filter(t => t.type === 'earn' && !t.reversedBy && t.points > 0 && (!t.status || t.status === 'confirmed') && !t.expiryNotifiedAt && Date.parse(t.expiresAt) >= now && Date.parse(t.expiresAt) <= end);
   let sent = 0;
   for (const item of targets) {
     const result = await notifyRecord({
