@@ -1104,8 +1104,13 @@
       .promotion-visual { width: 33%; }
     }
 
-    #adminView > .stats, #admin-promotions, #adminView > .grid:has(#admin-counter),
-    #admin-customers, #admin-customers + .card { display:none }
+    #admin-counter, #admin-ledger { margin:16px auto; max-width:800px; width:100% }
+    #admin-counter button { min-height:56px; font-size:19px }
+    #adminView details > summary { padding:14px; cursor:pointer; color:var(--green); font-weight:bold }
+    #adminView .item { overflow-wrap:anywhere }
+    #adminView .actions { flex-wrap:wrap }
+    #adminView:not(.owner) .owner-only { display:none }
+    #admin-pending { grid-column:1/-1 }
     #manual { max-width:720px; width:100%; margin:18px auto; scroll-margin-top:90px }
     #manual .card-body, #matches, #adjust:not([hidden]) { display:grid; gap:12px }
     #manual fieldset { min-width:0; padding:0; border:0; margin:0 }
@@ -1192,7 +1197,7 @@
               <div class="page-score-card" id="rewardScoreSummary"></div>
               <div class="reward-categories"><span class="active">ทั้งหมด</span><span>สินค้าทางร้าน</span><span>ของใช้</span><span>อื่น ๆ</span></div>
               <div class="reward-list" id="rewardCatalog"></div>
-              <div class="reward-conditions"><strong>เงื่อนไขการแลกของรางวัล</strong>✓ 1 สิทธิ์ต่อ 1 สมาชิก<br>✓ ของรางวัลมีจำนวนจำกัด<br>✓ กรุณาติดต่อร้านเพื่อรับของรางวัล</div>
+              <div class="reward-conditions"><strong>เงื่อนไขการแลกของรางวัล</strong>✓ กันคะแนนและสินค้าเมื่อส่งคำขอ รอเจ้าของร้านอนุมัติ<br>✓ ของรางวัลมีจำนวนจำกัด<br>✓ กรุณาติดต่อร้านเพื่อรับของรางวัล</div>
             </section>
 
             <section class="customer-screen" id="screenHistory">
@@ -1251,18 +1256,34 @@
         <div class="top">
           <div>
             <h2>คะแนนหน้าร้าน</h2>
-            <p>ค้นหาสมาชิก → กรอกคะแนน → ยืนยัน</p>
+            <p>เบอร์โทร → ยอดซื้อรวม → ยืนยัน</p>
           </div>
           <button class="btn" id="adminLogoutBtn" type="button">ออกจากหลังบ้าน</button>
         </div>
 
         <div class="admin-shortcuts" aria-label="เมนูหลังบ้าน">
+          <a href="#admin-counter">บันทึกยอดซื้อ</a>
+          <a href="#admin-pending">รออนุมัติ</a>
+          <a href="#admin-customers">สมาชิก</a>
+          <a href="#admin-ledger">ประวัติ</a>
           <a href="#admin-manual">เพิ่ม / หักคะแนน</a>
           <a href="#admin-redemptions">คำขอแลกของ</a>
           <a href="#admin-rewards">ของรางวัล</a>
-          <a href="https://docs.google.com/spreadsheets/d/1YQBSm6XcdGgqB3hflV_4vAG27oqRC0eSQ6Fv3rwL3KI/edit#gid=220260815" target="_blank" rel="noopener noreferrer">จัดการโปรโมชั่น</a>
+          <a href="#admin-promotions">โปรโมชั่น</a>
         </div>
 
+        <section class="card" id="admin-counter">
+          <div class="card-head"><h3>บันทึกยอดซื้อ</h3><span class="pill">100 บาท = 1 คะแนน</span></div>
+          <div class="card-body">
+            <form class="form" id="counterSaleForm">
+              <div class="field"><label for="counterPhone">เบอร์โทรสมาชิก</label><input id="counterPhone" required inputmode="tel" autocomplete="off" placeholder="เบอร์โทร"></div>
+              <div class="field"><label for="counterAmount">ยอดซื้อรวม (บาท)</label><input id="counterAmount" required type="number" min="1" step="0.01" inputmode="decimal" placeholder="0.00"></div>
+              <details class="field full"><summary>บันทึกย้อนหลัง</summary><label>วันที่ซื้อ<input type="date" id="purchaseDay"></label></details>
+              <div class="field full" role="status" id="salePreview"></div>
+              <div class="field full"><button class="btn primary" type="submit">ยืนยันยอดซื้อ</button></div>
+            </form>
+          </div>
+        </section>
         <div id="admin-manual">
           <section class="card" id="manual">
             <div class="card-body">
@@ -1283,15 +1304,25 @@
             </div>
           </section>
         </div>
-        <section class="card" id="admin-promotions">
-          <div class="card-body admin-promotion-link">
-            <div class="admin-promotion-link-copy">
-              <h3>จัดการโปรโมชั่น</h3>
-              <p>เพิ่มหรือแก้โปรโมชั่นในชีตนี้ แล้วหน้าลูกค้าจะอัปเดตอัตโนมัติ</p>
-            </div>
-            <a class="btn primary" href="https://docs.google.com/spreadsheets/d/1YQBSm6XcdGgqB3hflV_4vAG27oqRC0eSQ6Fv3rwL3KI/edit#gid=220260815" target="_blank" rel="noopener noreferrer">เปิดชีตโปรโมชั่น</a>
+        <section class="card" id="admin-ledger">
+          <div class="card-head"><h3>ประวัติคะแนน</h3></div>
+          <div class="card-body">
+            <input id="ledgerQuery" type="search" placeholder="ชื่อ เบอร์ รหัส หรือหมายเหตุ" aria-label="ค้นหาประวัติ">
+            <div id="ledgerItems" class="list"></div>
           </div>
         </section>
+        <details class="card" id="admin-promotions">
+          <summary>จัดการโปรโมชั่น</summary>
+          <div class="card-body">
+            <div id="promoList"></div>
+            <form id="promoForm" class="form owner-only">
+              <label>ข้อความโปรโมชั่น<input name="name" required maxlength="200"></label>
+              <label>เริ่ม<input name="startDate" type="date" required></label>
+              <label>สิ้นสุด<input name="endDate" type="date" required></label>
+              <button class="btn primary">บันทึกโปรโมชั่น</button>
+            </form>
+          </div>
+        </details>
 
         <section class="stats">
           <div class="stat"><span>สมาชิก</span><strong id="statCustomers">0</strong></div>
@@ -1307,16 +1338,7 @@
             <div class="card-body"><div class="list" id="pendingList"></div></div>
           </div>
 
-          <div class="card" id="admin-counter">
-            <div class="card-head"><h3>บันทึกยอดซื้อจากเบอร์โทร</h3><span class="pill">หน้าร้านใช้</span></div>
-            <div class="card-body">
-              <form class="form" id="counterSaleForm">
-                <div class="field"><label for="counterPhone">เบอร์โทร</label><input id="counterPhone" required inputmode="tel" placeholder="ลูกค้าแจ้งเบอร์"></div>
-                <div class="field"><label for="counterAmount">ยอดซื้อ</label><input id="counterAmount" required type="number" min="1" placeholder="บาท"></div>
-                <div class="field full"><button class="btn primary" type="submit">บันทึกและเพิ่มแต้ม</button></div>
-              </form>
-            </div>
-          </div>
+
         </section>
 
         <section class="grid">
@@ -1379,7 +1401,7 @@
       loadMemberBootstrapData,
       memberViewMode
     } from "./src/member-bootstrap.mjs";
-    import { filterPublicPromotions, formatPromotionPeriod, promotionDescription, resolvePublicPromotionsEndpoint } from "./src/public-promotions.mjs";
+    import { filterPublicPromotions, formatPromotionPeriod, promotionDescription } from "./src/public-promotions.mjs";
     import { createApi } from "./src/secure-api.mjs";
 
     const STORE_KEY = "line_oa_member_liff_demo_v1";
@@ -1504,6 +1526,7 @@
         onPhase: recordMemberBootstrapPhase
       }) : { state: loadedState, customer: null };
       state = loaded.state;
+      promotionState = {status:'ready',items:filterPublicPromotions(loadedState.promotions || []),error:''};
       saveState(); isCloudReady = true;
       return { ...loaded, state };
     }
@@ -1522,6 +1545,7 @@
       return Number(value || 0).toLocaleString("th-TH");
     }
 
+    const rewardStates = {requested:'รออนุมัติ · กันคะแนนแล้ว', pending:'รออนุมัติ', request:'รออนุมัติ', approved:'อนุมัติแล้ว', completed:'อนุมัติแล้ว', fulfilled:'รับของแล้ว', cancelled:'ยกเลิก', rejected:'ไม่อนุมัติ', refunded:'คืนคะแนนแล้ว'};
     function isPendingRedemption(redemption) {
       return !redemption?.status || ["requested", "request", "pending"].includes(redemption.status);
     }
@@ -1746,7 +1770,7 @@
           </div>
         `;
         const nextExpiry = state.transactions
-          .filter(item => item.customerId === customer.id && item.type === "earn")
+          .filter(item => item.customerId === customer.id && item.type === "earn" && !item.reversedBy && item.points > 0 && Date.parse(item.expiresAt)>Date.now())
           .sort((a, b) => new Date(a.expiresAt) - new Date(b.expiresAt))[0];
         renderHomeHighlights(customer, nextExpiry, pendingRedemptions, menuGrid, promotionBanner);
         els.pointsDetail.innerHTML = `
@@ -1767,8 +1791,8 @@
         .filter(item => item.customerId === customer.id)
         .sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 3);
       const recentRows = recentTransactions.map(item => {
-        const negative = ["redeem", "deduct"].includes(item.type);
-        const title = item.type === "deduct" ? "หักคะแนนหน้าร้าน" : item.type === "earn" ? "ได้รับคะแนน" : item.type === "refund" ? "คืนคะแนน" : "แลกของรางวัล";
+        const negative = ["redeem", "deduct", "sale_reversal"].includes(item.type);
+        const title = item.type === "sale_reversal" ? "ยกเลิกยอดซื้อ" : item.status === "held" ? "กันคะแนนรออนุมัติ" : item.type === "deduct" ? "หักคะแนนหน้าร้าน" : item.type === "earn" ? "ได้รับคะแนน" : item.type === "refund" ? "คืนคะแนน" : "แลกของรางวัล";
         return `<div class="recent-row"><div class="recent-row-copy"><strong>${title}</strong><small>${new Date(item.date).toLocaleString("th-TH")}<br>${escapeHtml(item.note || "-")}</small></div><span class="recent-points ${negative ? "negative" : ""}">${negative ? "-" : "+"}${money(item.points)} คะแนน</span></div>`;
       }).join("") || `<div class="empty">ยังไม่มีประวัติคะแนน</div>`;
 
@@ -1823,29 +1847,6 @@
         </article>`).join("")}</div>`;
     }
 
-    async function loadPublicPromotions() {
-      const endpoint = resolvePublicPromotionsEndpoint(location);
-      if (!endpoint) {
-        promotionState = { status: "ready", items: [], error: "" };
-        renderCustomer();
-        return;
-      }
-      promotionState = { status: "loading", items: [], error: "" };
-      renderPromotionPage();
-      try {
-        const response = await fetch(endpoint, { cache: "no-store", credentials: "omit" });
-        if (!response.ok) throw new Error(`Promotion endpoint returned ${response.status}`);
-        const payload = await response.json();
-        if (payload?.ok === false) throw new Error("Promotion endpoint rejected the request");
-        const rows = Array.isArray(payload) ? payload : payload?.promotions;
-        if (!Array.isArray(rows)) throw new Error("Promotion endpoint returned an invalid payload");
-        promotionState = { status: "ready", items: filterPublicPromotions(rows), error: "" };
-      } catch (error) {
-        promotionState = { status: "error", items: [], error: error.message || "unknown" };
-        console.warn("Unable to load public promotions");
-      }
-      renderCustomer();
-    }
 
     function renderProfile(customer) {
       if (!customer) {
@@ -1866,8 +1867,8 @@
         return;
       }
       els.customerHistory.innerHTML = items.map(item => {
-        const title = item.type === "deduct" ? "หักคะแนนหน้าร้าน" : item.type === "earn" ? "ได้รับคะแนน" : item.type === "refund" ? "คืนคะแนน" : "ใช้คะแนน";
-        const pointSign = ["redeem", "deduct"].includes(item.type) ? "-" : "+";
+        const title = item.type === "sale_reversal" ? "ยกเลิกยอดซื้อ" : item.status === "held" ? "กันคะแนนรออนุมัติ" : item.type === "deduct" ? "หักคะแนนหน้าร้าน" : item.type === "earn" ? "ได้รับคะแนน" : item.type === "refund" ? "คืนคะแนน" : "ใช้คะแนน";
+        const pointSign = ["redeem", "deduct", "sale_reversal"].includes(item.type) ? "-" : "+";
         return `
           <div class="item">
             <div class="item-row">
@@ -1894,7 +1895,7 @@
         els.customerRedemptionHistory.innerHTML = `<div class="empty">ยังไม่มีประวัติแลกของรางวัล</div>`;
         return;
       }
-      const statusLabel = { requested: "รอดำเนินการ", approved: "สำเร็จ", fulfilled: "สำเร็จ", rejected: "ไม่สำเร็จ", cancelled: "ยกเลิก" };
+      const statusLabel = rewardStates;
       els.customerRedemptionHistory.innerHTML = items.map(item => `
         <div class="item">
           <div class="item-row">
@@ -1970,6 +1971,9 @@
     }
 
     function renderAdmin() {
+      els.adminView.classList.toggle('owner', state.owner === true);
+      renderLedger();
+      $('#promoList').textContent = (state.promotions || []).map(p=>p.name+' ('+p.startDate+' – '+p.endDate+')').join(' • ') || 'ยังไม่มีโปรโมชั่น';
       const totalPoints = state.customers.reduce((sum, customer) => sum + customer.points, 0);
       $("#statCustomers").textContent = money(state.customers.length);
       $("#statPoints").textContent = money(totalPoints);
@@ -2043,6 +2047,8 @@
             <span class="pill">${money(customer.points)} แต้ม</span>
           </div>
           <small>ยอดซื้อรวม ${money(customer.totalSpend)} บาท</small>
+          <button class="btn" data-history-member="${escapeAttr(customer.code || customer.phone)}">ดูประวัติ</button>
+          <button class="btn owner-only" data-edit-member="${escapeAttr(customer.id)}">แก้ไขสมาชิก</button>
         </div>
       `).join("");
     }
@@ -2051,7 +2057,7 @@
       const start = Date.now();
       const end = start + 30 * 24 * 60 * 60 * 1000;
       const items = state.transactions.filter(item => {
-        if (item.type !== "earn" || !item.expiresAt) return false;
+        if (item.type !== "earn" || item.reversedBy || !item.points || !item.expiresAt) return false;
         const expiry = new Date(item.expiresAt).getTime();
         return expiry >= start && expiry <= end;
       });
@@ -2089,7 +2095,8 @@
         .map(item => {
           const customer = state.customers.find(entry => entry.id === item.customerId);
           const isPending = isPendingRedemption(item);
-          const statusText = item.status === "completed" ? "จัดการแล้ว" : item.status === "cancelled" ? "ยกเลิก" : "รอดำเนินการ";
+          const statusText = rewardStates[item.status] || 'ตรวจสอบรายการเดิม';
+          const safe = typeof item.stockReserved === 'boolean' && item.transactionId;
           return `
             <div class="item">
               <div class="item-row">
@@ -2102,18 +2109,17 @@
               <small>${new Date(item.date).toLocaleString("th-TH")}</small>
               ${item.refundedAt ? `<small>คืนแต้มแล้ว: ${new Date(item.refundedAt).toLocaleString("th-TH")}</small>` : ""}
               <div class="actions">
-                <button class="btn primary" data-complete-redemption="${escapeAttr(item.id)}" ${!isPending ? "disabled" : ""}>จัดการแล้ว</button>
-                <button class="btn danger" data-cancel-redemption="${escapeAttr(item.id)}" ${!isPending ? "disabled" : ""}>ยกเลิกและคืนแต้ม</button>
+                 ${Object.entries(item.history || {}).map(([k,v])=>'<small>'+escapeHtml(rewardStates[k]||k)+' · '+new Date(v.date).toLocaleString('th-TH')+' · '+escapeHtml(k==='requested'?'ลูกค้า':v.operator)+' · '+escapeHtml(v.reason)+'</small>').join('')}
+                ${!safe ? '<small>รายการเดิม ต้องตรวจสอบประวัติการกันสินค้าและคะแนน</small>' :
+                  !state.owner ? '<small>เฉพาะเจ้าของร้านจัดการสถานะ</small>' :
+                  (isPending ? [['complete','อนุมัติ'],['reject','ไม่อนุมัติ'],['cancel','ยกเลิก']] :
+                    ['completed','approved','fulfilled'].includes(item.status) ? [['refund','คืนคะแนนและรับของคืน']] : [])
+                    .map(([action,label])=>'<button class="btn '+(action==='complete'?'primary':'danger')+'" data-decision="'+action+'" data-id="'+escapeAttr(item.id)+'">'+label+'</button>').join('')}
               </div>
             </div>
           `;
         }).join("");
-      document.querySelectorAll("[data-complete-redemption]").forEach(button => {
-        button.addEventListener("click", () => updateRedemptionStatus(button.dataset.completeRedemption, "completed"));
-      });
-      document.querySelectorAll("[data-cancel-redemption]").forEach(button => {
-        button.addEventListener("click", () => updateRedemptionStatus(button.dataset.cancelRedemption, "cancelled"));
-      });
+      els.redemptionList.querySelectorAll('[data-decision]').forEach(b=>b.onclick=()=>updateRedemptionStatus(b));
     }
 
     function renderAdminRewards() {
@@ -2200,10 +2206,79 @@
       if (await adminMutation({ action: 'reject', id })) showToast('ปฏิเสธรายการแล้ว');
     }
 
+    function renderLedger() {
+      const q=$('#ledgerQuery').value.trim().toLowerCase();
+      const names={earn:'รับคะแนน',redeem:'แลกรางวัล',refund:'คืนคะแนน',deduct:'หักคะแนน',sale_reversal:'ยกเลิกยอดซื้อ'};
+      const list=$('#ledgerItems');
+      list.replaceChildren();
+      for(const t of [...state.transactions].sort((a,b)=>Date.parse(b.recordedAt||b.date)-Date.parse(a.recordedAt||a.date))){
+        const c=state.customers.find(m=>m.id===t.customerId);
+        if (![c?.name,c?.phone,c?.code,t.note,t.id,t.operator].join(' ').toLowerCase().includes(q)) continue;
+        const row=document.createElement('div');
+        row.className='item';
+        row.textContent=[c?.name,c?.phone,t.status==='held'?'กันคะแนน':names[t.type]||t.type,
+          t.points+' คะแนน',t.amount?t.amount+' บาท':'',new Date(t.date).toLocaleString('th-TH'),
+          t.recordedAt?'บันทึก '+new Date(t.recordedAt).toLocaleString('th-TH'):'',
+          t.operator,t.note,t.adminNote,t.reason,t.reversedBy?'ยกเลิกแล้ว':'',t.reversalOf?'อ้างอิง '+t.reversalOf:'',t.id].filter(Boolean).join(' · ');
+        if(state.owner && ['approved','counter'].includes(t.source) && !t.reversedBy && t.status==='confirmed'){
+          const b=document.createElement('button'); b.className='btn danger'; b.textContent='ยกเลิกยอดซื้อ';
+          b.onclick=async()=>{
+            const reason=prompt('ยกเลิกยอด '+t.amount+' บาท หักคืน '+t.points+' คะแนน จาก '+c?.name+' ระบุเหตุผล')?.trim();
+            if(!reason)return;
+            b.disabled=true;
+            try { if(await adminMutation({action:'reverse-sale',id:t.id,reason})) showToast('ยกเลิกและปรับยอดแล้ว'); }
+            finally { b.disabled=false; }
+          };
+          row.append(b);
+        }
+        list.append(row);
+      }
+      if(!list.childElementCount)list.textContent='ไม่พบประวัติ';
+    }
+    $('#ledgerQuery').oninput=renderLedger;
+    els.customerList.onclick=async event=>{
+      const {historyMember,editMember}=event.target.dataset;
+      if(historyMember){$('#ledgerQuery').value=historyMember;renderLedger();location.hash='#admin-ledger';}
+      if(!editMember)return;
+      const c=state.customers.find(m=>m.id===editMember);
+      const name=prompt('ชื่อสมาชิก',c.name)?.trim();
+      if(!name)return;
+      const phone=prompt('เบอร์โทร',c.phone)?.trim();
+      if(phone && await adminMutation({action:'edit-member',id:c.id,name,phone}))showToast('อัปเดตสมาชิกแล้ว');
+    };
+    $('#promoForm').onsubmit=async e=>{
+      e.preventDefault();
+      const form=e.currentTarget;
+      if(await adminMutation({action:'promotion',...Object.fromEntries(new FormData(form))}))form.reset();
+    };
+    function previewSale(){
+      const phone=$('#counterPhone').value.replace(/[\s()-]/g,'');
+      const amount=Number($('#counterAmount').value);
+      const matches=state.customers.filter(c=>c.phone===phone);
+      const points=pointFromAmount(amount);
+      $('#salePreview').textContent=matches.length===1 ? matches[0].name+' · '+matches[0].points+' → '+(Number(matches[0].points)+points)+' คะแนน (+'+points+')' : 'กรอกเบอร์สมาชิกให้ครบและตรวจสอบชื่อ';
+      return {phone,amount,points,customer:matches.length===1?matches[0]:null};
+    }
+    $('#counterSaleForm').oninput=previewSale;
+    $('#counterSaleForm').onsubmit=counterSale;
     async function counterSale(event) {
-      event.preventDefault(); const form = event.currentTarget;
-      const result = await adminMutation({ action: 'counter-sale', phone: $('#counterPhone').value.trim(), amount: Number($('#counterAmount').value) });
-      if (result) { form.reset(); showToast('บันทึกแล้ว'); await notifyByRecord('approved_points', result.transactionId); }
+      event.preventDefault();
+      const form=event.currentTarget,button=form.querySelector('button');
+      if(button.disabled)return;
+      const {phone,amount,points,customer}=previewSale();
+      if(!customer)return showToast('ไม่พบสมาชิกหรือเบอร์ซ้ำ');
+      const purchaseDay=$('#purchaseDay').value;
+      if(!confirm(customer.name+' • '+phone+' • '+(purchaseDay||'วันนี้')+'\nยอด '+amount+' บาท เพิ่ม '+points+' คะแนน'))return;
+      button.disabled=true;
+      try {
+        const result=await adminMutation({action:'counter-sale',phone,customerId:customer.id,amount,purchaseDay});
+        if(result){
+          form.reset(); form.querySelector('details').open=false;
+          $('#salePreview').textContent='บันทึกแล้ว +'+result.points+' คะแนน • คงเหลือ '+result.totalPoints;
+          $('#counterPhone').focus();
+          if(result.points)await notifyByRecord('approved_points',result.transactionId);
+        }
+      } finally {button.disabled=false;}
     }
 
     async function redeemReward(id) {
@@ -2218,13 +2293,18 @@
       finally { buttons.forEach(b => { b.dataset.busy = 'false'; }); render(); }
     }
 
-    async function updateRedemptionStatus(id, status) {
-      if (isLocalPreview()) return;
+    async function updateRedemptionStatus(button) {
+      if (isLocalPreview() || button.disabled) return;
+      const {decision:action,id: redemptionId} = button.dataset;
+      const item=state.redemptions.find(r=>r.id===redemptionId);
+      const reason=prompt(button.textContent+' • '+item.rewardName+' • '+item.points+' คะแนน\nระบุเหตุผล',action==='complete'?'อนุมัติตามคำขอ':'')?.trim();
+      if (!reason) return;
+      button.disabled=true;
       try {
-        await api.mutate('reward-redemption', { action: status === 'completed' ? 'complete' : 'cancel', redemptionId: id }, { admin: true, scope: 'admin', afterSuccess: refreshMemberState });
-        showToast(status === 'completed' ? 'อัปเดตว่าจัดการแล้ว' : 'ยกเลิกคำขอและคืนแต้มแล้ว');
-        await notifyByRecord(status === 'completed' ? 'redeem_completed' : 'redeem_cancelled', id);
-      } catch (error) { showToast(error.message); }
+        const result=await api.mutate('reward-redemption',{action,redemptionId,reason},{admin:true,scope:'admin',afterSuccess:refreshMemberState});
+        showToast(rewardStates[result.status]+(result.notified===false?' • แจ้ง LINE ไม่สำเร็จ':''));
+      } catch (e) { showToast(e.message); }
+      finally { button.disabled=false; }
     }
 
     async function notifyExpiringPoints(id) {
@@ -2446,7 +2526,7 @@
         }
         route();
         if (!isAdminRoute()) els.bottomNav.hidden = false;
-        void loadPublicPromotions();
+        renderPromotionPage();
       } catch (error) {
         if (bootStage === "identity") {
           const networkFailure = error instanceof LiffInitializationError && error.networkFailure;
