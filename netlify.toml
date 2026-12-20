@@ -9,4 +9,4 @@
   directory = "netlify/functions"
 
 [functions."notify-expiring-points"]
-  schedule = "@daily"
+  schedule = "0 17 * * *"
