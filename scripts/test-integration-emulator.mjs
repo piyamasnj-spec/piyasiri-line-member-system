@@ -10,6 +10,7 @@ import {createMemberProfileHandler} from '../netlify/functions/member-profile.mj
 import {createMemberStateHandler} from '../netlify/functions/member-state.mjs';
 import {createRewardRedemptionHandler,redeem} from '../netlify/functions/reward-redemption.mjs';
 import {saleOperation,createSaleHandler} from '../netlify/functions/sync-sale-points.mjs';
+import {expirePoints} from '../netlify/functions/lib/operations.mjs';
 import {notifyRecord} from '../netlify/functions/send-line-message.mjs';
 import {handler as audit} from '../netlify/functions/member-audit.mjs';
 import {handler as syncRewards} from '../netlify/functions/sync-rewards.mjs';
@@ -48,8 +49,10 @@ await check('real admin login, unauthorized/forged/authorized operations, logout
  assert.equal((await state()).customers.m.points,5);
  const view = parsed(await createMemberStateHandler({authenticate})({httpMethod:'GET',headers}));
  assert.equal(view.state.customers[0].points,5);
- assert.equal(view.state.transactions.filter(t=>t.source==='manual').length,3);
+ assert.ok(view.state.transactions.every(t=>!('source' in t) && !('note' in t)));
  const entries = Object.values((await state()).transactions).filter(t=>t.source==='manual');
+ assert.equal(entries.length,3);
+ assert.ok(entries.every(t=>view.state.transactions.some(v=>v.id===t.id && v.points===t.points && v.type===t.type)));
  assert.ok(entries.every(t=>t.operator==='Staff' && t.operatorRef && t.note==='test'));
  assert.ok(entries.filter(t=>t.type==='earn').every(t=>Date.parse(t.expiresAt)>Date.parse(t.date)));
  assert.ok(view.state.transactions.every(t=>!t.operator && !t.operatorRef));
@@ -92,6 +95,18 @@ await check('manual 0 +100 +50 -30, retry, concurrent replay, overspend, refresh
      assert.equal(item.expiresAt,item.type==='earn'?expiry.toISOString():undefined);
    }
  }
+ await tx(root=>{
+   for(const t of Object.values(root.transactions)) if(t.type==='earn') { t.date='2019-01-01T00:00:00Z'; t.expiresAt='2020-01-01T00:00:00Z'; }
+ });
+ const projected=parsed(await createMemberStateHandler({authenticate})({httpMethod:'GET',headers})).state;
+ assert.equal(projected.customers[0].points,0);
+ assert.equal((await state()).customers.m.points,120);
+ const sweep=()=>tx(root=>expirePoints(root));
+ await Promise.all([sweep(),sweep()]);
+ assert.equal(await sweep(),0);
+ const settled=await state();
+ assert.equal(settled.customers.m.points,0);
+ assert.equal(Object.values(settled.transactions).filter(t=>t.type==='expiry').reduce((n,t)=>n+t.points,0),120);
  const {reconcile} = await import('./legacy-reconciliation.mjs');
  const report = reconcile(await state());
  assert.equal(report.rows.filter(r=>r.reasons.includes('INVALID_MANUAL_ENTRY')).length,0);
