@@ -432,3 +432,82 @@ test('backdated counter sale, stale phone and single owner reversal',async()=>{
   assert.equal(f.state.customers.m.totalSpend,0);
   assert.equal(f.state.transactions[f.state.transactions[id].reversedBy].reversalOf,id);
 });
+
+import { expirePoints } from '../netlify/functions/lib/operations.mjs';
+import { notifyRecord, pushLineMessage } from '../netlify/functions/send-line-message.mjs';
+const ledgerFixture = () => {
+  const f=fixture({customers:{m:{id:'m',phone:'0812345678',points:0,lineUserId:actor.sub}}});
+  let sequence=0;
+  const adjust=(points,direction='add')=>f.tx(root=>adminOperation(root,{
+    action:'manual',id:'m',direction,points,operationId:'qa-'+(++sequence)
+  },admin));
+  return {f,adjust};
+};
+test('earliest deadline first, partial expiry, concurrent expiry and signed balance agree',async()=>{
+  const {f,adjust}=ledgerFixture();
+  const late=(await adjust(100)).transactionId;
+  const early=(await adjust(50)).transactionId;
+  await f.tx(root=>{root.transactions[early].expiresAt=new Date(Date.now()+86400000).toISOString()});
+  await adjust(30,'deduct');
+  assert.equal(f.state.transactions[early].remainingPoints,20);
+  assert.equal(f.state.transactions[late].remainingPoints,100);
+  const due=Date.parse(f.state.transactions[early].expiresAt);
+  const run=()=>f.tx(root=>expirePoints(root,due));
+  const results=await Promise.all([run(),run()]);
+  assert.equal(results[0]+results[1],1);
+  assert.equal(f.state.customers.m.points,100);
+  assert.equal(Object.values(f.state.transactions).filter(t=>t.type==='expiry').length,1);
+  await assert.rejects(adjust(101,'deduct'),/insufficient_points/);
+});
+for (const decision of ['cancel','reject','refund']) {
+  test('expired held points cannot return to usable balance on '+decision,async()=>{
+    const {f,adjust}=ledgerFixture();
+    const id=(await adjust(10)).transactionId;
+    const {redemptionId}=await f.tx(root=>redeem(root,request(),actor));
+    const settle=action=>f.tx(root=>redeem(root,{action,redemptionId,reason:'QA',operationId:'qa-'+action},admin));
+    if(decision==='refund') await settle('complete');
+    await f.tx(root=>{root.transactions[id].expiresAt='2020-01-01T00:00:00Z'});
+    const result=await settle(decision);
+    assert.equal(result.totalPoints,0);
+    await settle(decision);
+    assert.equal(f.state.customers.m.points,0);
+    assert.equal(f.state.rewards.r.stock,2);
+    assert.equal(Object.values(f.state.transactions).filter(t=>t.type==='expiry').reduce((s,t)=>s+t.points,0),10);
+  });
+}
+test('reversed and spent credits do not expire twice; legacy credits stay unmodified', async()=>{
+  const {f,adjust}=ledgerFixture();
+  const sale=await f.tx(root=>adminOperation(root,{operationId:'s',action:'counter-sale',phone:'0812345678',amount:500},admin));
+  await f.tx(root=>adminOperation(root,{operationId:'r',action:'reverse-sale',id:sale.transactionId,reason:'mistake'},admin));
+  await adjust(8);
+  await adjust(8,'deduct');
+  assert.equal(await f.tx(root=>expirePoints(root,Date.UTC(2099,0,1))),0);
+  const legacy={transactions:{x:{id:'x',customerId:'m',type:'earn',points:20,expiresAt:'2001-01-01'}}};
+  assert.equal(expirePoints(legacy),0);
+});
+test('expiry notification reports only remaining points, suppressed after consumption',async()=>{
+  const {f,adjust}=ledgerFixture();
+  const id=(await adjust(30)).transactionId;
+  await adjust(10,'deduct');
+  const sent=[];
+  const send=()=>notifyRecord({type:'points_expiring',id},{tx:f.tx,push:async(to,text)=>{sent.push(text);return {ok:false}}});
+  await send();
+  assert.match(sent[0],/20 แต้ม/);
+  await adjust(20,'deduct');
+  await send();
+  assert.equal(sent.length,1);
+});
+test('preview refuses live channel or unrelated recipient before network',async()=>{
+  const old={...process.env};
+  try{
+    Object.assign(process.env,{FIREBASE_DATABASE_URL:'https://synthetic-staging.firebaseio.com',
+      LINE_NOTIFICATIONS_ENABLED:'true',LINE_CHANNEL_ACCESS_TOKEN:'fixture-only',
+      TEST_LINE_CHANNEL_ACCESS_TOKEN:'fixture-only',TEST_LINE_RECIPIENT_ID:actor.sub});
+    await assert.rejects(pushLineMessage(actor.sub,'test'),/test_notification_not_configured/);
+    process.env.TEST_LINE_CHANNEL_ACCESS_TOKEN='different-test';
+    await assert.rejects(pushLineMessage('U'+'c'.repeat(32),'test'),/test_notification_not_configured/);
+  }finally{
+    for(const k of Object.keys(process.env))if(!(k in old))delete process.env[k];
+    Object.assign(process.env,old);
+  }
+});
