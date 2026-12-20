@@ -2,6 +2,10 @@ import { lineAuth, adminAuth } from './lib/auth.mjs';
 import { firebaseRead, toArray } from './lib/firebase-rest.mjs';
 import { memberByLine } from './lib/operations.mjs';
 import { json, error, failure } from './lib/http.mjs';
+// Keep internal notes, bill details and audit fields out of customer history.
+const pick = fields => entry => Object.fromEntries(
+  fields.filter(key => Object.hasOwn(entry, key)).map(key => [key, entry[key]])
+);
 export function selectMemberState(root, actor) {
   const promotions = toArray(root.promotions).map(({id,name,startDate,endDate,status,description})=>({code:id,name,startDate,endDate,status,description}));
   const names = ['customers', 'transactions', 'pendingPurchases', 'redemptions', 'rewards'];
@@ -12,10 +16,10 @@ export function selectMemberState(root, actor) {
     customers: member ? [member] : [],
     transactions: toArray(root.transactions)
       .filter(t => member && t.customerId === member.id)
-      .map(({ operator, operatorRef, reason, ...publicEntry }) => publicEntry),
-    pendingPurchases: toArray(root.pendingPurchases).filter(t => member && t.customerId === member.id),
+      .map(pick(['id','customerId','date','type','status','points','expiresAt','reversedBy'])),
+    pendingPurchases: [],
     redemptions: toArray(root.redemptions).filter(t => member && t.customerId === member.id)
-      .map(({history,operator,approvedBy,...entry})=>entry),
+      .map(pick(['id','customerId','rewardId','rewardName','date','points','status'])),
     rewards: toArray(root.rewards).filter(r => r.active !== false && !r.archived)
   };
 }
