@@ -75,9 +75,15 @@ test('notification marks metadata without overwriting concurrent balance changes
       }
     }
   });
+  const {membershipCycle}=await import('../netlify/functions/lib/operations.mjs');
+  await f.tx(root=>{
+    const m=root.customers.m;
+    m.joinedAt=new Date().toISOString();
+    m.pointsExpireAt=membershipCycle(m.joinedAt).end;
+  });
   await Promise.all([notifyRecord({
     type: 'points_expiring',
-    id: 'earned'
+    id: 'm'
   }, {
     tx: f.tx,
     push: async () => ({
@@ -88,7 +94,7 @@ test('notification marks metadata without overwriting concurrent balance changes
     operationId: 'debit'
   }, actor))]);
   assert.equal(f.state.customers.m.points, 5);
-  assert.ok(f.state.transactions.earned.expiryNotifiedAt);
+  assert.ok(f.state.customers.m.expiryNotifiedAt);
   assert.equal(Object.keys(f.state.redemptions).length, 1);
 });
 test('proposed rules deny all browser access and schedules remain non-public', async () => {
@@ -99,7 +105,7 @@ test('proposed rules deny all browser access and schedules remain non-public', a
       '.write': false
     }
   });
-  assert.equal(scheduledConfig.schedule, '@daily');
+  assert.equal(scheduledConfig.schedule, '0 17 * * *');
 });
 test('sale confirmation and recalculation are atomic and payload-bound on retries', async () => {
   const f = fixture();
