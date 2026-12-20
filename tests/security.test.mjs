@@ -375,3 +375,28 @@ test('archived reward adapter does not grant cross-origin access', async () => {
   assert.equal(response.statusCode,405);
   assert.ok(!Object.keys(response.headers).some(k => /^access-control-/i.test(k)));
 });
+
+test('members see point changes without receipt and operator details retained for admin', () => {
+  const row = {id:'t',customerId:'m',type:'deduct',date:'2026-12-16',points:30,
+    operator:'private',note:'private',ref:'private',adminNote:'private',amount:1000};
+  const root = fixture({transactions:{t:row},pendingPurchases:{p:row},
+    redemptions:{r:{...row,history:{approved:'private'}}}}).state;
+  const member = selectMemberState(root,actor);
+  assert.deepEqual(member.transactions,[{id:'t',customerId:'m',type:'deduct',date:'2026-12-16',points:30}]);
+  assert.deepEqual(member.pendingPurchases,[]);
+  assert.equal(JSON.stringify(member).includes('private'),false);
+  assert.equal(selectMemberState(root,admin).transactions[0].operator,'private');
+});
+
+test('member recent, history and admin ledger agree on signs, including signed legacy debits', async () => {
+  const html = await readFile(new URL('../index.html',import.meta.url),'utf8');
+  const source = html.slice(html.indexOf('function pointChange('),html.indexOf('function renderHomeHighlights('));
+  const {runInNewContext} = await import('node:vm');
+  const format = runInNewContext(source+';pointChange',{money:String});
+  for (const [type,points,want] of [['earn',10,'+10'],['refund',10,'+10'],['redeem',10,'-10'],
+    ['deduct',30,'-30'],['sale_reversal',-2,'-2'],['earn',0,'0']]) {
+    assert.equal(format({type,points}),want);
+  }
+  assert.equal(html.split('pointChange(item)').length,5);
+  assert.ok(html.includes('pointChange(t)'));
+});
