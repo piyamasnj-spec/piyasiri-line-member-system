@@ -65,14 +65,11 @@ export function adminOperation(root, body, actor) {
       if (before + delta < 0) throw error(409, 'insufficient_points');
       const totalPoints = number(before + delta, { integer: true });
       const id = randomUUID();
-      const expiry = new Date(date);
-      expiry.setUTCMonth(expiry.getUTCMonth() + 12);
       root.transactions[id] = {
         id, customerId: customer.id, type: delta > 0 ? 'earn' : 'deduct',
         source: 'manual', status: 'confirmed', points, before, totalPoints,
         date, note: note.trim(), operator: actor.operator,
         operatorRef: stableKey(actor.sid),
-        ...(delta > 0 ? { expiresAt: expiry.toISOString() } : {})
       };
       customer.points = totalPoints;
       return { ok: true, transactionId: id, before, totalPoints, delta };
@@ -113,7 +110,6 @@ export function adminOperation(root, body, actor) {
         approvedAmount: amount,
         adminNote: String(body.note || '').slice(0, 500),
         date,
-        expiresAt: new Date(new Date(date).setMonth(new Date(date).getMonth() + 12)).toISOString()
       };
       Object.assign(pending, {
         status: 'approved',
@@ -135,9 +131,6 @@ export function adminOperation(root, body, actor) {
           !Number.isFinite(Date.parse(purchaseDay)) || new Date(purchaseDay).toISOString().slice(0,10)!==purchaseDay ||
           purchaseDay>today)) throw error(400,'invalid_purchase_date');
       const effective = purchaseDay ? purchaseDay+'T12:00:00+07:00' : date;
-      const expires = new Date(effective);
-      expires.setUTCMonth(expires.getUTCMonth()+12);
-      if (expires.getTime()<=Date.now()) throw error(409,'purchase_already_expired');
       const matches = toArray(root.customers).filter(c => c.phone === body.phone);
       if (matches.length !== 1) throw error(409, 'member_not_found_or_ambiguous');
       const customer = record(root, 'customers', matches[0].id),
@@ -154,8 +147,7 @@ export function adminOperation(root, body, actor) {
       root.transactions[id] = {
         id, customerId: customer.id, type:'earn', status:'confirmed', amount, points,
         date:new Date(effective).toISOString(), recordedAt:date, source:'counter', operator, before, totalPoints:customer.points,
-        note: 'บันทึกจากหน้าร้านด้วยเบอร์โทร',
-        expiresAt: expires.toISOString()
+        note: 'บันทึกจากหน้าร้านด้วยเบอร์โทร'
       };
       return {
         ok: true,
