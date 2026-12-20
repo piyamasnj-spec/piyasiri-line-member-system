@@ -40,7 +40,7 @@ export function reconcile(root) {
       if (name === 'transactions') {
         if (!one('customers',v.customerId)) reasons.push('CUSTOMER_MISSING_OR_AMBIGUOUS');
         if (!amount(v.points)) reasons.push('INVALID_POINTS');
-        if (!['earn','deduct','redeem','refund','sale_reversal'].includes(v.type)) reasons.push('UNKNOWN_TRANSACTION_TYPE');
+        if (!['earn','deduct','redeem','refund','sale_reversal','expiry'].includes(v.type)) reasons.push('UNKNOWN_TRANSACTION_TYPE');
         if (v.source === 'manual' || v.type === 'deduct') {
           const credit = v.type === 'earn';
           if (v.source !== 'manual' || !['earn','deduct'].includes(v.type) ||
