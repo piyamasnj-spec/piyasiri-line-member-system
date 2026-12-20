@@ -1350,7 +1350,7 @@
           <div class="card">
             <div class="card-head"><h3>แต้มใกล้หมดอายุ</h3><span class="pill">30 วัน</span></div>
             <div class="card-body">
-              <div class="notice">ระบบจะมี Scheduled Function ส่งเตือนอัตโนมัติวันละครั้งหลังตั้งค่า LINE token บน Netlify แล้ว ปุ่มด้านล่างใช้ส่งซ้ำ/ทดสอบรายคนได้</div>
+              <div class="notice">คะแนนทั้งบัญชีหมดอายุเวลา 00:00 น. ของวันครบรอบสมัครสมาชิกตามเวลาไทย ตรวจสอบสมาชิกที่ไม่มีวันสมัครก่อนตัดคะแนน</div>
               <div class="list" id="expiryList"></div>
             </div>
           </div>
@@ -1766,17 +1766,15 @@
               <span class="member-status">บัตรสมาชิก</span>
             </div>
             <div class="digital-score"><span class="digital-score-label">คะแนนสะสมพร้อมใช้</span><div class="digital-score-row"><strong>${money(customer.points)}</strong><span>คะแนน</span></div></div>
-            <p class="digital-card-note">คะแนนจะถูกบันทึกโดยร้านหลังการซื้อสินค้า</p>
+            <p class="digital-card-note">คะแนนจะถูกบันทึกโดยร้านหลังการซื้อสินค้า<br>${customer.expiryReview || !customer.pointsExpireAt ? "รอตรวจสอบวันหมดอายุ" : "คะแนนหมดอายุ " + new Date(customer.pointsExpireAt).toLocaleDateString("th-TH",{timeZone:"Asia/Bangkok"}) + " เวลา 00:00 น."}</p>
           </div>
         `;
-        const nextExpiry = state.transactions
-          .filter(item => item.customerId === customer.id && item.type === "earn" && !item.reversedBy && (item.remainingPoints ?? item.points) > 0 && Date.parse(item.expiresAt)>Date.now())
-          .sort((a, b) => new Date(a.expiresAt) - new Date(b.expiresAt))[0];
+        const nextExpiry = customer.expiryReview ? null : {expiresAt:customer.pointsExpireAt};
         renderHomeHighlights(customer, nextExpiry, pendingRedemptions, menuGrid, promotionBanner);
         els.pointsDetail.innerHTML = `
           <div class="points">${money(customer.points)}</div>
           <small>รหัสสมาชิก ${escapeHtml(customer.code)}</small>
-          ${nextExpiry?.expiresAt ? `<small>แต้มชุดถัดไปหมดอายุ: ${new Date(nextExpiry.expiresAt).toLocaleDateString("th-TH")}</small>` : ""}
+          ${nextExpiry?.expiresAt ? `<small>คะแนนหมดอายุ: ${new Date(nextExpiry.expiresAt).toLocaleDateString("th-TH",{timeZone:"Asia/Bangkok"})}</small>` : ""}
         `;
         renderCustomerHistory(customer);
         renderCustomerRedemptionHistory(customer);
@@ -1806,7 +1804,7 @@
 
       els.homeHighlights.innerHTML = `
         <div class="summary-strip">
-          ${nextExpiry?.expiresAt ? `<div class="summary-item"><span class="summary-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M12 4v16"/></svg></span><div class="summary-copy"><small>คะแนนหมดอายุ</small><strong>${new Date(nextExpiry.expiresAt).toLocaleDateString("th-TH")}</strong></div></div>` : ""}
+          ${nextExpiry?.expiresAt ? `<div class="summary-item"><span class="summary-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M12 4v16"/></svg></span><div class="summary-copy"><small>คะแนนหมดอายุ</small><strong>${new Date(nextExpiry.expiresAt).toLocaleDateString("th-TH",{timeZone:"Asia/Bangkok"})}</strong></div></div>` : ""}
           <div class="summary-item"><span class="summary-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12v9H4v-9M2 7h20v5H2z"/></svg></span><div class="summary-copy"><small>รอจัดการแลกของ</small><strong>${money(pendingCount)} รายการ</strong></div></div>
         </div>
         ${menuGrid}
@@ -1861,7 +1859,7 @@
         els.profileContent.innerHTML = `<div class="profile-card"><div class="profile-title"><div class="profile-avatar">PS</div><div><strong>ยังไม่ได้สมัครสมาชิก</strong><small>สมัครเพื่อดูข้อมูลสมาชิกของคุณ</small></div></div><button class="btn primary" data-screen="screenRegister">สมัครสมาชิก</button></div>`;
         return;
       }
-      els.profileContent.innerHTML = `<div class="profile-card"><div class="profile-title"><div class="profile-avatar">${escapeHtml(customer.name.replace(/^คุณ/, "").slice(0, 1) || "ส")}</div><div><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.code)}</small></div></div>${customer.phone ? `<div class="profile-field"><span>เบอร์โทรศัพท์</span><strong>${escapeHtml(maskPhone(customer.phone))}</strong></div>` : ""}${customer.area ? `<div class="profile-field"><span>พื้นที่</span><strong>${escapeHtml(customer.area)}</strong></div>` : ""}${customer.joinedAt ? `<div class="profile-field"><span>วันที่สมัคร</span><strong>${new Date(customer.joinedAt).toLocaleDateString("th-TH")}</strong></div>` : ""}</div>`;
+      els.profileContent.innerHTML = `<div class="profile-card"><div class="profile-title"><div class="profile-avatar">${escapeHtml(customer.name.replace(/^คุณ/, "").slice(0, 1) || "ส")}</div><div><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.code)}</small></div></div>${customer.phone ? `<div class="profile-field"><span>เบอร์โทรศัพท์</span><strong>${escapeHtml(maskPhone(customer.phone))}</strong></div>` : ""}${customer.area ? `<div class="profile-field"><span>พื้นที่</span><strong>${escapeHtml(customer.area)}</strong></div>` : ""}${customer.joinedAt ? `<div class="profile-field"><span>วันที่สมัคร</span><strong>${new Date(customer.joinedAt).toLocaleDateString("th-TH",{timeZone:"Asia/Bangkok"})}</strong></div>` : ""}</div>`;
     }
 
     function renderCustomerHistory(customer) {
@@ -2059,23 +2057,21 @@
     function renderExpiry() {
       const start = Date.now();
       const end = start + 30 * 24 * 60 * 60 * 1000;
-      const items = state.transactions.filter(item => {
-        if (item.type !== "earn" || item.reversedBy || !(item.remainingPoints ?? item.points) || !item.expiresAt) return false;
-        const expiry = new Date(item.expiresAt).getTime();
-        return expiry >= start && expiry <= end;
-      });
+      const items = state.customers.filter(c => c.expiryReview ||
+        (c.points > 0 && Date.parse(c.pointsExpireAt) > start && Date.parse(c.pointsExpireAt) <= end));
       if (!items.length) {
         els.expiryList.innerHTML = `<div class="empty">ไม่มีแต้มหมดอายุใน 30 วัน</div>`;
         return;
       }
       els.expiryList.innerHTML = items.map(item => {
-        const customer = state.customers.find(entry => entry.id === item.customerId);
+        const customer = item;
+        if (item.expiryReview) return `<div class="item">${escapeHtml(item.code || item.id)} · เจ้าของร้านโปรดตรวจสอบ${item.expiryReview==="joinedAt" ? "วันที่สมัครสมาชิก" : "รอบและยอดคะแนนเดิม"} ก่อนตัดคะแนน</div>`;
         return `
           <div class="item">
             <div class="item-row">
               <div>
                 <strong>${escapeHtml(customer?.name || "-")}</strong>
-                <small>${escapeHtml(customer?.phone || "-")} · ${money(item.remainingPoints ?? item.points)} แต้มจะหมดอายุวันที่ ${new Date(item.expiresAt).toLocaleDateString("th-TH")}</small>
+                <small>${escapeHtml(customer?.phone || "-")} · ${money(item.points)} แต้มจะหมดอายุวันที่ ${new Date(item.pointsExpireAt).toLocaleDateString("th-TH",{timeZone:"Asia/Bangkok"})}</small>
                 ${item.expiryNotifiedAt ? `<small>แจ้งเตือนล่าสุด: ${new Date(item.expiryNotifiedAt).toLocaleString("th-TH")}</small>` : ""}
               </div>
               <button class="btn primary" data-notify-expiry="${escapeAttr(item.id)}">แจ้งเตือน LINE</button>
