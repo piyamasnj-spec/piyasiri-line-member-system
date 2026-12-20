@@ -43,9 +43,13 @@ export async function notifyRecord(body, {
   if (!['redeem_requested','redeem_rejected','redeem_refunded','deducted_points', 'approved_points', 'redeem_completed', 'redeem_cancelled', 'points_expiring'].includes(body.type)) throw error(400, 'unknown_notification');
   if (push === pushLineMessage && process.env.LINE_NOTIFICATIONS_ENABLED !== 'true')
     return {ok:false,status:'notifications_disabled'};
-  const hash = stableKey(`${body.type}:${body.id}`),
-    retryKey = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+  const expiry=body.type==='points_expiring';
   const job = await tx(root => {
+    const member=expiry ? record(root,'customers',body.id) : null;
+    if (expiry && (member.expiryReview || !member.points || !(Date.parse(member.pointsExpireAt)>Date.now()) ||
+        member.notifiedCycle===member.pointsExpireAt)) return {sent:true};
+    const hash=stableKey(body.type+':'+body.id+(expiry?':'+member.pointsExpireAt:'')),
+      retryKey=hash.slice(0,8)+'-'+hash.slice(8,12)+'-4'+hash.slice(13,16)+'-8'+hash.slice(17,20)+'-'+hash.slice(20,32);
     if (actor) assertSessionInTransaction(root, actor);
     root.notificationJobs ||= {};
     const prior = root.notificationJobs[hash];
@@ -54,20 +58,17 @@ export async function notifyRecord(body, {
     };
     // Persist the exact payload: retries must not change after balances change.
     const redemption = body.type.startsWith('redeem_');
-    const item = record(root, redemption ? 'redemptions' : 'transactions', body.id),
-      customer = record(root, 'customers', item.customerId);
+    const item = member || record(root, redemption ? 'redemptions' : 'transactions', body.id),
+      customer = member || record(root, 'customers', item.customerId);
     if (redemption && body.type !== 'redeem_' + item.status) throw error(409, 'notification_state_mismatch');
-    if (!redemption && (item.type !== (body.type === 'deducted_points' ? 'deduct' : 'earn') || ![undefined, 'confirmed'].includes(item.status))) throw error(409, 'notification_state_mismatch');
+    if (!expiry && !redemption && (item.type !== (body.type === 'deducted_points' ? 'deduct' : 'earn') || ![undefined, 'confirmed'].includes(item.status))) throw error(409, 'notification_state_mismatch');
     if (!redemption && item.reversedBy) throw error(409,'notification_state_mismatch');
-    const remaining = item.remainingPoints ?? item.points;
-    if (body.type === 'points_expiring' && (!(Date.parse(item.expiresAt)>Date.now()) || item.expiryNotifiedAt || !remaining)) return {
-      sent: true
-    };
+    const remaining = customer.points;
     if (prior) {
       if (prior.to !== customer.lineUserId ||
           (body.type === 'points_expiring' && prior.remaining !== remaining))
         throw error(409,'notification_requires_reconciliation');
-      return prior;
+      return {...prior,hash};
     }
     const labels = {
       redeem_requested:'รับคำขอแล้ว กันคะแนนไว้รอเจ้าของร้านอนุมัติ',
@@ -76,16 +77,16 @@ export async function notifyRecord(body, {
       redeem_cancelled:'ยกเลิกและคืนคะแนนแล้ว',
       redeem_refunded:'คืนคะแนนหลังอนุมัติแล้ว'
     };
-    const text = redemption ? [labels[body.type],item.rewardName,item.points+' คะแนน','ใช้ได้ '+customer.points+' คะแนน'].join('\n') : body.type === 'deducted_points' ? `ร้านปิยสิริเคมีเกษตรหัก ${item.points} คะแนน คงเหลือหลังทำรายการ ${item.totalPoints} คะแนน` : body.type === 'approved_points' ? `ร้านปิยสิริเคมีเกษตรเพิ่มคะแนนให้แล้ว +${item.points} คะแนน\nคะแนนรวมปัจจุบัน: ${customer.points}` : body.type === 'points_expiring' ? `แจ้งเตือนแต้มใกล้หมดอายุ ${remaining} แต้ม วันที่ ${item.expiresAt}` : `${body.type === 'redeem_completed' ? 'จัดการคำขอแลกของเรียบร้อยแล้ว' : 'ยกเลิกคำขอแลกและคืนคะแนนแล้ว'}\nรายการ: ${item.rewardName}\nคะแนนรวมปัจจุบัน: ${customer.points}`;
+    const text = redemption ? [labels[body.type],item.rewardName,item.points+' คะแนน','ใช้ได้ '+customer.points+' คะแนน'].join('\n') : body.type === 'deducted_points' ? `ร้านปิยสิริเคมีเกษตรหัก ${item.points} คะแนน คงเหลือหลังทำรายการ ${item.totalPoints} คะแนน` : body.type === 'approved_points' ? `ร้านปิยสิริเคมีเกษตรเพิ่มคะแนนให้แล้ว +${item.points} คะแนน\nคะแนนรวมปัจจุบัน: ${customer.points}` : body.type === 'points_expiring' ? `แจ้งเตือนแต้มใกล้หมดอายุ ${remaining} แต้ม วันที่ ${new Date(customer.pointsExpireAt).toLocaleDateString("th-TH",{timeZone:"Asia/Bangkok"})} เวลา 00:00 น.` : `${body.type === 'redeem_completed' ? 'จัดการคำขอแลกของเรียบร้อยแล้ว' : 'ยกเลิกคำขอแลกและคืนคะแนนแล้ว'}\nรายการ: ${item.rewardName}\nคะแนนรวมปัจจุบัน: ${customer.points}`;
     const next = {
-      ...(body.type === 'points_expiring' ? {remaining} : {}),
+      ...(body.type === 'points_expiring' ? {remaining,cycle:customer.pointsExpireAt} : {}),
       to: customer.lineUserId || '',
       text,
       retryKey,
       createdAt: new Date().toISOString()
     };
     root.notificationJobs[hash] = next;
-    return next;
+    return {...next,hash};
   });
   if (job.sent) return {
     ok: true,
@@ -95,10 +96,13 @@ export async function notifyRecord(body, {
   if (Date.now() - Date.parse(job.createdAt) > 23 * 3600_000) throw error(409, 'notification_requires_reconciliation');
   const result = await push(job.to, job.text, job.retryKey);
   if (result.ok) await tx(root => {
+    const hash=job.hash;
     root.notificationJobs[hash].sent = true;
     root.notificationJobs[hash].sentAt = new Date().toISOString();
     if (body.type === 'points_expiring') {
-      const t = record(root, 'transactions', body.id);
+      const t = record(root, 'customers', body.id);
+      if (t.pointsExpireAt!==job.cycle) return;
+      t.notifiedCycle=job.cycle;
       t.expiryNotifiedAt = new Date().toISOString();
       t.expiryNotificationStatus = 'sent';
     }
