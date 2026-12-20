@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { lineAuth } from './lib/auth.mjs';
 import { transaction, toArray } from './lib/firebase-rest.mjs';
-import { memberByLine } from './lib/operations.mjs';
+import { memberByLine, membershipCycle } from './lib/operations.mjs';
 import { json, failure, bodyOf, error } from './lib/http.mjs';
 export function profileFields(body) {
   const allowed = ['name', 'phone', 'birthday', 'area'];
@@ -48,6 +48,7 @@ export function createMemberProfileHandler({
           totalSpend: 0,
           joinedAt: new Date().toISOString()
         };
+        customer.pointsExpireAt=membershipCycle(customer.joinedAt).end;
         root.customers[id] = customer;
         return {
           ok: true,
