@@ -1,6 +1,6 @@
 import { lineAuth, adminAuth } from './lib/auth.mjs';
 import { firebaseRead, toArray } from './lib/firebase-rest.mjs';
-import { memberByLine } from './lib/operations.mjs';
+import { memberByLine, expirePoints } from './lib/operations.mjs';
 import { json, error, failure } from './lib/http.mjs';
 // Keep internal notes, bill details and audit fields out of customer history.
 const pick = fields => entry => Object.fromEntries(
@@ -16,7 +16,7 @@ export function selectMemberState(root, actor) {
     customers: member ? [member] : [],
     transactions: toArray(root.transactions)
       .filter(t => member && t.customerId === member.id)
-      .map(pick(['id','customerId','date','type','status','points','expiresAt','reversedBy'])),
+      .map(pick(['id','customerId','date','type','status','points','expiresAt','reversedBy','remainingPoints'])),
     pendingPurchases: [],
     redemptions: toArray(root.redemptions).filter(t => member && t.customerId === member.id)
       .map(pick(['id','customerId','rewardId','rewardName','date','points','status'])),
@@ -35,6 +35,12 @@ export function createMemberStateHandler({
       // A single snapshot keeps balances and ledgers consistent; only selectMemberState
       // is serialized, never security/session/operation records from the root.
       const root = (await read('')).value || {};
+      // Read-only projection until the next atomic write or scheduled sweep.
+      if (actor.role === 'admin') expirePoints(root);
+      else {
+        const member = memberByLine(root,actor.sub);
+        if (member) expirePoints(root, Date.now(), member.id);
+      }
       return json(200, {
         ok: true,
         state: selectMemberState(root, actor)
