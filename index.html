@@ -1770,7 +1770,7 @@
           </div>
         `;
         const nextExpiry = state.transactions
-          .filter(item => item.customerId === customer.id && item.type === "earn" && !item.reversedBy && item.points > 0 && Date.parse(item.expiresAt)>Date.now())
+          .filter(item => item.customerId === customer.id && item.type === "earn" && !item.reversedBy && (item.remainingPoints ?? item.points) > 0 && Date.parse(item.expiresAt)>Date.now())
           .sort((a, b) => new Date(a.expiresAt) - new Date(b.expiresAt))[0];
         renderHomeHighlights(customer, nextExpiry, pendingRedemptions, menuGrid, promotionBanner);
         els.pointsDetail.innerHTML = `
@@ -1790,7 +1790,7 @@
       const magnitude = Math.abs(Number(item.points));
       if (!Number.isFinite(magnitude)) return '—';
       if (!magnitude) return '0';
-      const debit = ['redeem', 'deduct', 'sale_reversal'].includes(item.type);
+      const debit = ['redeem', 'deduct', 'sale_reversal', 'expiry'].includes(item.type);
       return (debit ? '-' : '+') + money(magnitude);
     }
 
@@ -1800,7 +1800,7 @@
         .sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 3);
       const recentRows = recentTransactions.map(item => {
         const negative = pointChange(item).startsWith('-');
-        const title = item.type === "sale_reversal" ? "ยกเลิกยอดซื้อ" : item.status === "held" ? "กันคะแนนรออนุมัติ" : item.type === "deduct" ? "หักคะแนนหน้าร้าน" : item.type === "earn" ? "ได้รับคะแนน" : item.type === "refund" ? "คืนคะแนน" : "แลกของรางวัล";
+        const title = item.type === "expiry" ? "คะแนนหมดอายุ" : item.type === "sale_reversal" ? "ยกเลิกยอดซื้อ" : item.status === "held" ? "กันคะแนนรออนุมัติ" : item.type === "deduct" ? "หักคะแนนหน้าร้าน" : item.type === "earn" ? "ได้รับคะแนน" : item.type === "refund" ? "คืนคะแนน" : "แลกของรางวัล";
         return `<div class="recent-row"><div class="recent-row-copy"><strong>${title}</strong><small>${new Date(item.date).toLocaleString("th-TH")}</small></div><span class="recent-points ${negative ? "negative" : ""}">${pointChange(item)} คะแนน</span></div>`;
       }).join("") || `<div class="empty">ยังไม่มีประวัติคะแนน</div>`;
 
@@ -1875,7 +1875,7 @@
         return;
       }
       els.customerHistory.innerHTML = items.map(item => {
-        const title = item.type === "sale_reversal" ? "ยกเลิกยอดซื้อ" : item.status === "held" ? "กันคะแนนรออนุมัติ" : item.type === "deduct" ? "หักคะแนนหน้าร้าน" : item.type === "earn" ? "ได้รับคะแนน" : item.type === "refund" ? "คืนคะแนน" : "ใช้คะแนน";
+        const title = item.type === "expiry" ? "คะแนนหมดอายุ" : item.type === "sale_reversal" ? "ยกเลิกยอดซื้อ" : item.status === "held" ? "กันคะแนนรออนุมัติ" : item.type === "deduct" ? "หักคะแนนหน้าร้าน" : item.type === "earn" ? "ได้รับคะแนน" : item.type === "refund" ? "คืนคะแนน" : "ใช้คะแนน";
         return `
           <div class="item">
             <div class="item-row">
@@ -2060,7 +2060,7 @@
       const start = Date.now();
       const end = start + 30 * 24 * 60 * 60 * 1000;
       const items = state.transactions.filter(item => {
-        if (item.type !== "earn" || item.reversedBy || !item.points || !item.expiresAt) return false;
+        if (item.type !== "earn" || item.reversedBy || !(item.remainingPoints ?? item.points) || !item.expiresAt) return false;
         const expiry = new Date(item.expiresAt).getTime();
         return expiry >= start && expiry <= end;
       });
@@ -2075,7 +2075,7 @@
             <div class="item-row">
               <div>
                 <strong>${escapeHtml(customer?.name || "-")}</strong>
-                <small>${escapeHtml(customer?.phone || "-")} · ${money(item.points)} แต้มจะหมดอายุวันที่ ${new Date(item.expiresAt).toLocaleDateString("th-TH")}</small>
+                <small>${escapeHtml(customer?.phone || "-")} · ${money(item.remainingPoints ?? item.points)} แต้มจะหมดอายุวันที่ ${new Date(item.expiresAt).toLocaleDateString("th-TH")}</small>
                 ${item.expiryNotifiedAt ? `<small>แจ้งเตือนล่าสุด: ${new Date(item.expiryNotifiedAt).toLocaleString("th-TH")}</small>` : ""}
               </div>
               <button class="btn primary" data-notify-expiry="${escapeAttr(item.id)}">แจ้งเตือน LINE</button>
@@ -2211,7 +2211,7 @@
 
     function renderLedger() {
       const q=$('#ledgerQuery').value.trim().toLowerCase();
-      const names={earn:'รับคะแนน',redeem:'แลกรางวัล',refund:'คืนคะแนน',deduct:'หักคะแนน',sale_reversal:'ยกเลิกยอดซื้อ'};
+      const names={expiry:'คะแนนหมดอายุ',earn:'รับคะแนน',redeem:'แลกรางวัล',refund:'คืนคะแนน',deduct:'หักคะแนน',sale_reversal:'ยกเลิกยอดซื้อ'};
       const list=$('#ledgerItems');
       list.replaceChildren();
       for(const t of [...state.transactions].sort((a,b)=>Date.parse(b.recordedAt||b.date)-Date.parse(a.recordedAt||a.date))){
