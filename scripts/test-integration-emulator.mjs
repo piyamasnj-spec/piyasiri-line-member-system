@@ -10,7 +10,7 @@ import {createMemberProfileHandler} from '../netlify/functions/member-profile.mj
 import {createMemberStateHandler} from '../netlify/functions/member-state.mjs';
 import {createRewardRedemptionHandler,redeem} from '../netlify/functions/reward-redemption.mjs';
 import {saleOperation,createSaleHandler} from '../netlify/functions/sync-sale-points.mjs';
-import {expirePoints} from '../netlify/functions/lib/operations.mjs';
+import {expirePoints,membershipCycle} from '../netlify/functions/lib/operations.mjs';
 import {notifyRecord} from '../netlify/functions/send-line-message.mjs';
 import {handler as audit} from '../netlify/functions/member-audit.mjs';
 import {handler as syncRewards} from '../netlify/functions/sync-rewards.mjs';
@@ -32,7 +32,7 @@ const handler=createRewardRedemptionHandler({tx,authenticateMember:authenticate}
 const call=async(body,h=headers)=>parsed(await handler(event({action:'request',rewardId:'r',operationId:'op-1',...body},h)));
 let checks=0;const check=async(name,fn)=>{await fn();checks++;console.log('PASS '+name);};
 await check('real admin login, unauthorized/forged/authorized operations, logout revocation',async()=>{
- await seed(fixture().state);const session=createAdminSessionHandler({tx});const admin=createAdminOperationsHandler({tx});
+ const initial=fixture().state; initial.customers.m.joinedAt=new Date().toISOString(); await seed(initial);const session=createAdminSessionHandler({tx});const admin=createAdminOperationsHandler({tx});
  const body={action:'counter-sale',phone:'0812345678',amount:100,operationId:'admin-sale'};
  const origin={origin:process.env.APP_ORIGIN};assert.equal((await admin(event(body,origin))).statusCode,401);
  assert.equal((await admin(event(body,{...origin,cookie:'__Host-member_admin=forged',sessionStorage:'admin'}))).statusCode,401);
@@ -71,6 +71,7 @@ await check('real admin login, unauthorized/forged/authorized operations, logout
 });
 await check('manual 0 +100 +50 -30, retry, concurrent replay, overspend, refreshed history', async () => {
  const data = fixture().state;
+ data.customers.m.joinedAt=new Date().toISOString();
  data.customers.m.points = 0;
  await seed(data);
  const origin = {origin:process.env.APP_ORIGIN};
@@ -90,12 +91,11 @@ await check('manual 0 +100 +50 -30, retry, concurrent replay, overspend, refresh
    assert.equal(fresh.customers[0].points,120);
    assert.equal(fresh.transactions.length,3);
    for(const item of fresh.transactions){
-     const expiry = new Date(item.date);
-     expiry.setUTCMonth(expiry.getUTCMonth()+12);
-     assert.equal(item.expiresAt,item.type==='earn'?expiry.toISOString():undefined);
+     assert.equal(item.expiresAt,item.type==='earn'?membershipCycle(data.customers.m.joinedAt).end:undefined);
    }
  }
  await tx(root=>{
+   root.customers.m.joinedAt='2019-01-01'; root.customers.m.pointsExpireAt='2019-12-31T17:00:00.000Z';
    for(const t of Object.values(root.transactions)) if(t.type==='earn') { t.date='2019-01-01T00:00:00Z'; t.expiresAt='2020-01-01T00:00:00Z'; }
  });
  const projected=parsed(await createMemberStateHandler({authenticate})({httpMethod:'GET',headers})).state;
@@ -134,7 +134,7 @@ await check('cancel/complete race is single final state',async()=>{await seed(fi
 await check('sale reversal versus redemption and notification metadata writers',async()=>{
  const root=fixture().state;root.customers.m.points=5;root.customers.m.totalSpend=500;root.transactions={sale:{id:'sale',customerId:'m',type:'earn',status:'confirmed',ref:'bill',points:5,amount:500}};await seed(root);
  const results=await Promise.allSettled([tx(r=>redeem(r,{rewardId:'r',operationId:'debit'},actor)),tx(r=>saleOperation(r,{action:'reverse',ref:'bill'}))]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.equal((await state()).customers.m.points,0);
- const next=fixture().state;next.transactions={earned:{id:'earned',customerId:'m',type:'earn',points:5,expiresAt:'2099-01-01'}};await seed(next);await Promise.all([notifyRecord({type:'points_expiring',id:'earned'},{tx,push:async()=>({ok:true})}),call({})]);assert.equal((await state()).customers.m.points,5);assert.ok((await state()).transactions.earned.expiryNotifiedAt);
+ const next=fixture().state;next.customers.m.joinedAt=new Date().toISOString(); next.customers.m.pointsExpireAt=membershipCycle(next.customers.m.joinedAt).end;next.transactions={earned:{id:'earned',customerId:'m',type:'earn',points:5,expiresAt:'2099-01-01'}};await seed(next);await Promise.all([notifyRecord({type:'points_expiring',id:'m'},{tx,push:async()=>({ok:true})}),call({})]);assert.equal((await state()).customers.m.points,5);assert.ok((await state()).customers.m.expiryNotifiedAt);
 });
 await check('service sale/audit and reward-sync gate',async()=>{await seed(fixture().state);const h={'x-sheet-sync-secret':process.env.SHEET_SYNC_SECRET};const sale=createSaleHandler({tx,notify:async()=>({ok:true})});const body={ref:'SYNTHETIC-BILL',phone:'0812345678',pointResult:{points:5,amount:500,breakdown:[{points:5}]}};assert.equal((await sale(event(body))).statusCode,401);assert.equal((await sale(event(body,h))).statusCode,200);assert.equal((await audit({httpMethod:'GET',headers:h})).statusCode,200);assert.equal((await syncRewards(event({rewards:[]},h))).statusCode,503);});
 const capacity=[];
