@@ -1786,14 +1786,22 @@
       renderRewards();
     }
 
+    function pointChange(item) {
+      const magnitude = Math.abs(Number(item.points));
+      if (!Number.isFinite(magnitude)) return '—';
+      if (!magnitude) return '0';
+      const debit = ['redeem', 'deduct', 'sale_reversal'].includes(item.type);
+      return (debit ? '-' : '+') + money(magnitude);
+    }
+
     function renderHomeHighlights(customer, nextExpiry, pendingCount, menuGrid, promotionBanner) {
       const recentTransactions = state.transactions
         .filter(item => item.customerId === customer.id)
         .sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 3);
       const recentRows = recentTransactions.map(item => {
-        const negative = ["redeem", "deduct", "sale_reversal"].includes(item.type);
+        const negative = pointChange(item).startsWith('-');
         const title = item.type === "sale_reversal" ? "ยกเลิกยอดซื้อ" : item.status === "held" ? "กันคะแนนรออนุมัติ" : item.type === "deduct" ? "หักคะแนนหน้าร้าน" : item.type === "earn" ? "ได้รับคะแนน" : item.type === "refund" ? "คืนคะแนน" : "แลกของรางวัล";
-        return `<div class="recent-row"><div class="recent-row-copy"><strong>${title}</strong><small>${new Date(item.date).toLocaleString("th-TH")}<br>${escapeHtml(item.note || "-")}</small></div><span class="recent-points ${negative ? "negative" : ""}">${negative ? "-" : "+"}${money(item.points)} คะแนน</span></div>`;
+        return `<div class="recent-row"><div class="recent-row-copy"><strong>${title}</strong><small>${new Date(item.date).toLocaleString("th-TH")}</small></div><span class="recent-points ${negative ? "negative" : ""}">${pointChange(item)} คะแนน</span></div>`;
       }).join("") || `<div class="empty">ยังไม่มีประวัติคะแนน</div>`;
 
       els.homeHighlights.innerHTML = `
@@ -1868,19 +1876,14 @@
       }
       els.customerHistory.innerHTML = items.map(item => {
         const title = item.type === "sale_reversal" ? "ยกเลิกยอดซื้อ" : item.status === "held" ? "กันคะแนนรออนุมัติ" : item.type === "deduct" ? "หักคะแนนหน้าร้าน" : item.type === "earn" ? "ได้รับคะแนน" : item.type === "refund" ? "คืนคะแนน" : "ใช้คะแนน";
-        const pointSign = ["redeem", "deduct", "sale_reversal"].includes(item.type) ? "-" : "+";
         return `
           <div class="item">
             <div class="item-row">
               <div>
                 <strong>${title}</strong>
                 <small>วันที่ทำรายการ: ${new Date(item.date).toLocaleString("th-TH")}</small>
-                ${item.ref ? `<small>เลขบิล: ${escapeHtml(item.ref)}</small>` : ""}
-                ${item.type === "earn" && item.source !== "manual" ? `<small>ยอดอนุมัติจริง: ${money(item.approvedAmount || item.amount)} บาท</small>` : ""}
-                <small>${escapeHtml(item.note || "-")}</small>
-                ${item.adminNote ? `<small>หมายเหตุร้าน: ${escapeHtml(item.adminNote)}</small>` : ""}
               </div>
-              <span class="pill">${pointSign}${money(item.points)} แต้ม</span>
+              <span class="pill">${pointChange(item)} แต้ม</span>
             </div>
           </div>
         `;
@@ -2217,7 +2220,7 @@
         const row=document.createElement('div');
         row.className='item';
         row.textContent=[c?.name,c?.phone,t.status==='held'?'กันคะแนน':names[t.type]||t.type,
-          t.points+' คะแนน',t.amount?t.amount+' บาท':'',new Date(t.date).toLocaleString('th-TH'),
+          pointChange(t)+' คะแนน',t.amount?t.amount+' บาท':'',new Date(t.date).toLocaleString('th-TH'),
           t.recordedAt?'บันทึก '+new Date(t.recordedAt).toLocaleString('th-TH'):'',
           t.operator,t.note,t.adminNote,t.reason,t.reversedBy?'ยกเลิกแล้ว':'',t.reversalOf?'อ้างอิง '+t.reversalOf:'',t.id].filter(Boolean).join(' · ');
         if(state.owner && ['approved','counter'].includes(t.source) && !t.reversedBy && t.status==='confirmed'){
