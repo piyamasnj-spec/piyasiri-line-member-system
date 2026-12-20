@@ -7,10 +7,11 @@ import { notifyRecord } from './send-line-message.mjs';
 export default async function handler() {
   const now = Date.now(),
     end = now + 30 * 24 * 3600_000;
-  const { expired, transactions } = await transaction(root => ({
-    expired: expirePoints(root, now), transactions: toArray(root.transactions)
+  const { expired, customers } = await transaction(root => ({
+    expired: expirePoints(root, now), customers: toArray(root.customers)
   }));
-  const targets = transactions.filter(t => t.type === 'earn' && !t.reversedBy && t.remainingPoints > 0 && (!t.status || t.status === 'confirmed') && !t.expiryNotifiedAt && Date.parse(t.expiresAt) >= now && Date.parse(t.expiresAt) <= end);
+  const targets = customers.filter(c => !c.expiryReview && c.points>0 && c.notifiedCycle!==c.pointsExpireAt &&
+    Date.parse(c.pointsExpireAt)>now && Date.parse(c.pointsExpireAt)<=end);
   let sent = 0, failed = 0;
   for (const item of targets) {
     if (process.env.LINE_NOTIFICATIONS_ENABLED !== 'true') break;
@@ -31,5 +32,5 @@ export default async function handler() {
   });
 }
 export const config = {
-  schedule: '@daily'
+  schedule: '0 17 * * *'
 };
