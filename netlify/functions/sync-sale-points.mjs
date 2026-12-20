@@ -81,7 +81,7 @@ export function saleOperation(root, body) {
     if (action === 'confirm') {
       entry.note = body.note || 'บันทึกจาก Google Sheet ระบบร้าน';
       entry.saleDate = body.saleDate || '';
-      entry.expiresAt = new Date(new Date(date).setMonth(new Date(date).getMonth() + 12)).toISOString();
+      if (customer.pointsExpireAt && !customer.expiryReview) entry.expiresAt=customer.pointsExpireAt;
     }
     if (original) {
       original.status = action === 'reverse' ? 'reversed' : 'revised';
