@@ -8,8 +8,11 @@ export async function pushLineMessage(to, text, retryKey) {
     ok: false,
     status: 'notifications_disabled'
   };
-  const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
-  if (!token || !to) throw error(503, 'notification_not_configured');
+  // This branch only operates on staging. Never inherit the live OA token.
+  const token = process.env.TEST_LINE_CHANNEL_ACCESS_TOKEN;
+  if (!token || token === process.env.LINE_CHANNEL_ACCESS_TOKEN ||
+      !/^U[a-f0-9]{32}$/.test(to || '') || to !== process.env.TEST_LINE_RECIPIENT_ID)
+    throw error(403, 'test_notification_not_configured');
   const response = await fetch('https://api.line.me/v2/bot/message/push', {
     method: 'POST',
     headers: {
@@ -38,6 +41,8 @@ export async function notifyRecord(body, {
   actor
 } = {}) {
   if (!['redeem_requested','redeem_rejected','redeem_refunded','deducted_points', 'approved_points', 'redeem_completed', 'redeem_cancelled', 'points_expiring'].includes(body.type)) throw error(400, 'unknown_notification');
+  if (push === pushLineMessage && process.env.LINE_NOTIFICATIONS_ENABLED !== 'true')
+    return {ok:false,status:'notifications_disabled'};
   const hash = stableKey(`${body.type}:${body.id}`),
     retryKey = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
   const job = await tx(root => {
@@ -48,15 +53,22 @@ export async function notifyRecord(body, {
       sent: true
     };
     // Persist the exact payload: retries must not change after balances change.
-    if (prior) return prior;
     const redemption = body.type.startsWith('redeem_');
     const item = record(root, redemption ? 'redemptions' : 'transactions', body.id),
       customer = record(root, 'customers', item.customerId);
     if (redemption && body.type !== 'redeem_' + item.status) throw error(409, 'notification_state_mismatch');
     if (!redemption && (item.type !== (body.type === 'deducted_points' ? 'deduct' : 'earn') || ![undefined, 'confirmed'].includes(item.status))) throw error(409, 'notification_state_mismatch');
-    if (body.type === 'points_expiring' && (!item.expiresAt || item.expiryNotifiedAt || item.reversedBy || !item.points)) return {
+    if (!redemption && item.reversedBy) throw error(409,'notification_state_mismatch');
+    const remaining = item.remainingPoints ?? item.points;
+    if (body.type === 'points_expiring' && (!(Date.parse(item.expiresAt)>Date.now()) || item.expiryNotifiedAt || !remaining)) return {
       sent: true
     };
+    if (prior) {
+      if (prior.to !== customer.lineUserId ||
+          (body.type === 'points_expiring' && prior.remaining !== remaining))
+        throw error(409,'notification_requires_reconciliation');
+      return prior;
+    }
     const labels = {
       redeem_requested:'รับคำขอแล้ว กันคะแนนไว้รอเจ้าของร้านอนุมัติ',
       redeem_completed:'อนุมัติการแลกแล้ว',
@@ -64,8 +76,9 @@ export async function notifyRecord(body, {
       redeem_cancelled:'ยกเลิกและคืนคะแนนแล้ว',
       redeem_refunded:'คืนคะแนนหลังอนุมัติแล้ว'
     };
-    const text = redemption ? [labels[body.type],item.rewardName,item.points+' คะแนน','ใช้ได้ '+customer.points+' คะแนน'].join('\n') : body.type === 'deducted_points' ? `ร้านปิยสิริเคมีเกษตรหัก ${item.points} คะแนน คงเหลือหลังทำรายการ ${item.totalPoints} คะแนน` : body.type === 'approved_points' ? `ร้านปิยสิริเคมีเกษตรเพิ่มคะแนนให้แล้ว +${item.points} คะแนน\nคะแนนรวมปัจจุบัน: ${customer.points}` : body.type === 'points_expiring' ? `แจ้งเตือนแต้มใกล้หมดอายุ ${item.points} แต้ม วันที่ ${item.expiresAt}` : `${body.type === 'redeem_completed' ? 'จัดการคำขอแลกของเรียบร้อยแล้ว' : 'ยกเลิกคำขอแลกและคืนคะแนนแล้ว'}\nรายการ: ${item.rewardName}\nคะแนนรวมปัจจุบัน: ${customer.points}`;
+    const text = redemption ? [labels[body.type],item.rewardName,item.points+' คะแนน','ใช้ได้ '+customer.points+' คะแนน'].join('\n') : body.type === 'deducted_points' ? `ร้านปิยสิริเคมีเกษตรหัก ${item.points} คะแนน คงเหลือหลังทำรายการ ${item.totalPoints} คะแนน` : body.type === 'approved_points' ? `ร้านปิยสิริเคมีเกษตรเพิ่มคะแนนให้แล้ว +${item.points} คะแนน\nคะแนนรวมปัจจุบัน: ${customer.points}` : body.type === 'points_expiring' ? `แจ้งเตือนแต้มใกล้หมดอายุ ${remaining} แต้ม วันที่ ${item.expiresAt}` : `${body.type === 'redeem_completed' ? 'จัดการคำขอแลกของเรียบร้อยแล้ว' : 'ยกเลิกคำขอแลกและคืนคะแนนแล้ว'}\nรายการ: ${item.rewardName}\nคะแนนรวมปัจจุบัน: ${customer.points}`;
     const next = {
+      ...(body.type === 'points_expiring' ? {remaining} : {}),
       to: customer.lineUserId || '',
       text,
       retryKey,
