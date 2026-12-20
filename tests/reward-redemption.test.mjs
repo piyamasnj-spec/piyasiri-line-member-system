@@ -436,28 +436,28 @@ test('backdated counter sale, stale phone and single owner reversal',async()=>{
 import { expirePoints } from '../netlify/functions/lib/operations.mjs';
 import { notifyRecord, pushLineMessage } from '../netlify/functions/send-line-message.mjs';
 const ledgerFixture = () => {
-  const f=fixture({customers:{m:{id:'m',phone:'0812345678',points:0,lineUserId:actor.sub}}});
+  const f=fixture({customers:{m:{id:'m',joinedAt:new Date().toISOString(),phone:'0812345678',points:0,lineUserId:actor.sub}}});
   let sequence=0;
   const adjust=(points,direction='add')=>f.tx(root=>adminOperation(root,{
     action:'manual',id:'m',direction,points,operationId:'qa-'+(++sequence)
   },admin));
   return {f,adjust};
 };
-test('earliest deadline first, partial expiry, concurrent expiry and signed balance agree',async()=>{
+test('one anniversary for all credits and one concurrent expiry',async()=>{
   const {f,adjust}=ledgerFixture();
-  const late=(await adjust(100)).transactionId;
-  const early=(await adjust(50)).transactionId;
-  await f.tx(root=>{root.transactions[early].expiresAt=new Date(Date.now()+86400000).toISOString()});
+  const a=(await adjust(100)).transactionId;
+  const b=(await adjust(50)).transactionId;
   await adjust(30,'deduct');
-  assert.equal(f.state.transactions[early].remainingPoints,20);
-  assert.equal(f.state.transactions[late].remainingPoints,100);
-  const due=Date.parse(f.state.transactions[early].expiresAt);
+  const due=Date.parse(f.state.transactions[a].expiresAt);
+  assert.equal(Date.parse(f.state.transactions[b].expiresAt),due);
+  assert.equal(await f.tx(root=>expirePoints(root,due-1)),0);
+  assert.equal(f.state.customers.m.points,120);
   const run=()=>f.tx(root=>expirePoints(root,due));
   const results=await Promise.all([run(),run()]);
   assert.equal(results[0]+results[1],1);
-  assert.equal(f.state.customers.m.points,100);
+  assert.equal(f.state.customers.m.points,0);
   assert.equal(Object.values(f.state.transactions).filter(t=>t.type==='expiry').length,1);
-  await assert.rejects(adjust(101,'deduct'),/insufficient_points/);
+  assert.ok(Date.parse(f.state.customers.m.pointsExpireAt)>due);
 });
 for (const decision of ['cancel','reject','refund']) {
   test('expired held points cannot return to usable balance on '+decision,async()=>{
@@ -466,7 +466,7 @@ for (const decision of ['cancel','reject','refund']) {
     const {redemptionId}=await f.tx(root=>redeem(root,request(),actor));
     const settle=action=>f.tx(root=>redeem(root,{action,redemptionId,reason:'QA',operationId:'qa-'+action},admin));
     if(decision==='refund') await settle('complete');
-    await f.tx(root=>{root.transactions[id].expiresAt='2020-01-01T00:00:00Z'});
+    await f.tx(root=>{root.customers.m.joinedAt='2019-01-01';root.customers.m.pointsExpireAt='2019-12-31T17:00:00.000Z';root.transactions[root.redemptions[redemptionId].transactionId].date='2019-05-01T00:00:00Z'});
     const result=await settle(decision);
     assert.equal(result.totalPoints,0);
     await settle(decision);
@@ -490,7 +490,7 @@ test('expiry notification reports only remaining points, suppressed after consum
   const id=(await adjust(30)).transactionId;
   await adjust(10,'deduct');
   const sent=[];
-  const send=()=>notifyRecord({type:'points_expiring',id},{tx:f.tx,push:async(to,text)=>{sent.push(text);return {ok:false}}});
+  const send=()=>notifyRecord({type:'points_expiring',id:'m'},{tx:f.tx,push:async(to,text)=>{sent.push(text);return {ok:false}}});
   await send();
   assert.match(sent[0],/20 แต้ม/);
   await adjust(20,'deduct');
@@ -510,4 +510,62 @@ test('preview refuses live channel or unrelated recipient before network',async(
     for(const k of Object.keys(process.env))if(!(k in old))delete process.env[k];
     Object.assign(process.env,old);
   }
+});
+
+import {membershipCycle} from '../netlify/functions/lib/operations.mjs';
+test('Bangkok anniversary is midnight, including UTC day rollover and leap years',()=>{
+  const at=Date.parse('2026-04-30T17:00:00Z');
+  const joined='2025-04-30T17:30:00Z';
+  assert.equal(membershipCycle(joined,at-1).end,'2026-04-30T17:00:00.000Z');
+  assert.equal(membershipCycle(joined,at).end,'2027-04-30T17:00:00.000Z');
+  assert.equal(membershipCycle('2024-02-29',Date.parse('2025-01-01')).end,'2025-02-27T17:00:00.000Z');
+  assert.equal(membershipCycle('2024-02-29',Date.parse('2028-01-01')).end,'2028-02-28T17:00:00.000Z');
+});
+test('legacy balance expires once, same member starts a new year without extending on purchase',()=>{
+  const m={id:'m',code:'MB-99',points:90,joinedAt:'2024-05-01'};
+  const root={customers:{m}};
+  const at=Date.parse('2025-04-30T17:00:00Z');
+  assert.equal(expirePoints(root,at-1),0);
+  assert.equal(expirePoints(root,at),1);
+  assert.equal(m.points,0);
+  assert.equal(m.code,'MB-99');
+  assert.equal(expirePoints(root,at),0);
+  m.points=7;
+  assert.equal(expirePoints(root,at+86400000),0);
+  assert.equal(m.points,7);
+  assert.equal(expirePoints(root,Date.parse('2026-04-30T17:00:00Z')),1);
+  assert.deepEqual(Object.values(root.transactions).map(t=>t.points),[90,7]);
+});
+test('unverified dates and ambiguous legacy balances are flagged, never debited',()=>{
+  for(const joinedAt of [undefined,null,'','2023-02-29','01/02/2020','2020-01-01T12:00:00','2099-12-01','2020-01-01']){
+    const m={id:'m',points:30,joinedAt};
+    const root={customers:{m},transactions:{old:{customerId:'m',date:'2025-05-01',type:'earn',points:30}}};
+    assert.equal(expirePoints(root,Date.parse('2026-05-01')),0);
+    assert.ok(m.expiryReview);
+    assert.equal(m.points,30);
+  }
+});
+test('counter credits use full hundreds and a shared deadline even with backdating',async()=>{
+  const {f}=ledgerFixture();
+  const now=new Date(Date.now()+7*3600000);
+  const day=offset=>new Date(now.getTime()-offset*86400000).toISOString().slice(0,10);
+  await f.tx(root=>{root.customers.m.joinedAt=day(30)});
+  for(const [i,amount] of [199.99,200,399.99].entries()){
+    await f.tx(root=>adminOperation(root,{action:'counter-sale',phone:'0812345678',amount,operationId:'sale-'+i,purchaseDay:day(3-i)},admin));
+  }
+  const m=f.state.customers.m;
+  assert.equal(m.points,6);
+  assert.equal(m.pointsExpireAt,membershipCycle(day(30)).end);
+  assert.ok(Object.values(f.state.transactions).every(t=>t.expiresAt===m.pointsExpireAt));
+});
+
+test('previous-cycle sale rejected and current cycle accepts full hundreds only',async()=>{
+  const {f}=ledgerFixture();
+  const today=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+  const prior=new Date(Date.now()+7*3600000-86400000).toISOString().slice(0,10);
+  await f.tx(root=>{root.customers.m.joinedAt=String(+today.slice(0,4)-4)+today.slice(4)});
+  const sale=(purchaseDay,amount)=>f.tx(root=>adminOperation(root,{action:'counter-sale',operationId:'cycle-'+amount,phone:'0812345678',amount,purchaseDay},admin));
+  await assert.rejects(sale(prior,200),/purchase_already_expired/);
+  await sale(today,100);
+  assert.equal(f.state.customers.m.points,1);
 });
